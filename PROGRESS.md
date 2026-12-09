@@ -1,12 +1,15 @@
 # PROGRESS.md
 
-Last updated: 2026-12-10
+Last updated: 2026-12-10 (MONARCH LUXE presentation pass)
 
 ## Current status
 
-**BrainLoop v1.0 (Operation CORTEX FINAL) complete.** Hackathon-demo GO;
-clinical NO-GO (research prototype, see `LIMITATIONS.md`). Evidence in
-`TEST_REPORT.md`; audit map in `AUDIT_RESOLUTION.md`.
+**BrainLoop v1.0.0 — MONARCH LUXE presentation release.** Premium dark
+clinical-intelligence UI (collapsible sidebar, unified SVG icons/logo/favicon,
+all six workspaces refined, mobile-fixed), GitHub-ready repo (setup script,
+screenshots, third-party notices, hygiene fixes). Scientific backend unchanged
+from CORTEX FINAL. Hackathon-demo GO; clinical NO-GO. Evidence in
+`TEST_REPORT.md` (MONARCH section); audit map in `AUDIT_RESOLUTION.md`.
 
 Git checkpoints: `a5c0a6d` v0.1 SYNAPSE → `2dec069` BL-002 → `2d97b1f`
 BL-001/004/005/006/009 → `1427b3b` BL-003/010 → `8386d0b` BL-007/008 →
@@ -48,3 +51,8 @@ BL-001/004/005/006/009 → `1427b3b` BL-003/010 → `8386d0b` BL-007/008 →
   is source+evidence only. Rebuild demo state with `brainloop seed-demo` (+
   `scripts/register_chbmit_expanded.py` for real data if EDFs are present).
 - Never present synthetic metrics, simulated feedback, or quality flags as clinical evidence.
+- Frontend: design tokens live in `frontend/src/app/globals.css` (`--surface`, `--accent`, …);
+  shared primitives in `components/ui.tsx`, icons in `components/icons.tsx`, logo in
+  `components/Logo.tsx` + `app/icon.svg`. Keep selects `min-w-0` (mobile overflow) and the
+  research-only banner visible. Screenshots: regenerate via headless Chrome against
+  `scripts/start.ps1` servers into `docs/screenshots/`.

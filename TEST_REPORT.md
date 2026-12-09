@@ -114,3 +114,43 @@ Keep `sqlalchemy>=2.0,<2.1`: Windows Application Control blocks SQLAlchemy
 No clinical performance, no causal/prospective detection, no calibration, no
 NIM live-path verification (implemented + unit-tested, off by default, never
 called with a real key in this environment), no tests beyond those listed.
+
+---
+
+# Operation MONARCH LUXE — presentation & distribution verification (2026-12-10)
+
+Frontend-only refinement; scientific backend logic, evaluation results, and
+safety behaviour unchanged (only the API title string was corrected from
+v0.1 to v1.0). Evidence:
+
+- **Build:** `npm run build` passes (Next.js 15.5.29; `/icon.svg` route present).
+- **Backend regression:** `.venv\Scripts\python.exe -m pytest -q` → **67 passed**.
+- **Browser smoke (headless Chrome):** all six workspaces rendered at desktop
+  (1440×900) and mobile (390×844); `scrollWidth == innerWidth` at both widths
+  (no horizontal overflow; Monitoring/Adaptive/EventReview selects are
+  full-width `min-w-0` on mobile). Monitoring Play streamed WebSocket frames
+  with the new above-threshold shading and persisted events once; Adaptive
+  showed gate **PASSED** (synthetic) and **FAILED** (real chb02 candidate,
+  FA/h 8→13) side by side; BrainChat suggested-prompt round-trip answered from
+  typed tools. Screenshots: `docs/screenshots/{overview,monitoring,events,
+  adaptive,chat,logs}-{desktop,mobile}.png` (12 files).
+- **Guided demo without any LLM key/network:** servers run fully locally;
+  BrainChat deterministic path exercised in smoke (provider deterministic).
+- **Fresh-clone installation test:** `git clone` of HEAD to a clean temp dir,
+  then `scripts\setup.ps1` end-to-end — venv creation, pinned pip installs
+  (sqlalchemy resolves to 2.0.59 per the `<2.1` pin), `npm ci` from the
+  lockfile, production frontend build, and `seed-demo` (328 training windows,
+  5 adaptation events) all succeeded; the clone's own pytest run then passed
+  **67/67**. The first setup attempt exposed a real bug (probing missing `py`
+  runtimes aborts under PowerShell 5.1 `$ErrorActionPreference=Stop`), fixed
+  in `Find-Python` and re-verified from a second clean clone.
+- **Repo hygiene:** dataset counting error corrected (10 reference seizures in
+  10 files, 5 seizure-free — was misstated as 9/4 in two docs); emission
+  latency clarified as a retrospective recording-internal difference, **not**
+  measured user-notification latency (`SCIENTIFIC_METHODS.md` §5, UI copy,
+  Monitoring banner); `backend/brainloop.egg-info/` and
+  `frontend/next-env.d.ts` removed from tracked source and git-ignored;
+  secrets/personal-data scan of tracked files found none (only the commented
+  `.env.example` template); `.gitignore` covers venv, node_modules, .next,
+  caches, DB, real EDFs, model artifacts, logs, egg-info, release zips.
+  No project license selected (see `THIRD_PARTY_NOTICES.md`); nothing published.

@@ -1,0 +1,34 @@
+.guide-shell { border-bottom: 1px solid var(--silver); background: var(--paper); }
+.guide-shell > div { width: min(100% - 36px, 1080px); margin: auto; min-height: 62px; display: flex; align-items: center; gap: 20px; }
+.guide-shell a:first-child { margin-right: auto; }
+.guide-shell a { min-height: 40px; display: inline-flex; align-items: center; font-size: 13px; font-weight: 580; }
+.guide-page { width: min(100% - 36px, 1080px); margin: auto; padding: clamp(30px, 6vw, 82px) 0 72px; }
+.guide-article { max-width: 830px; overflow-wrap: anywhere; }
+.guide-article h1 { font-size: clamp(36px, 6vw, 74px); text-wrap: balance; }
+.guide-article h1 + p { font-size: clamp(17px, 3vw, 27px); margin: 12px 0 34px; }
+.guide-article h2 { padding-top: 22px; border-top: 1px solid var(--silver); margin: 42px 0 14px; scroll-margin-top: 16px; }
+.guide-article h3 { margin: 24px 0 9px; font-size: 22px; }
+.guide-article p { margin-bottom: 11px; }
+.guide-article li { margin-bottom: 5px; }
+.guide-article :is(ol, ul) { padding-left: 24px; margin-bottom: 12px; }
+.guide-article a { color: var(--carbon); text-decoration: underline; text-underline-offset: 3px; }
+.guide-article a:hover { color: var(--focus); }
+.guide-article code { color: var(--carbon); }
+.guide-article pre { background: var(--inset); padding: 14px; border-left: 2px solid var(--control); font-size: 13px; }
+.guide-article table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 15px 0; font-size: 14px; }
+.guide-article th, .guide-article td { border-bottom: 1px solid var(--silver); padding: 8px; vertical-align: top; text-align: left; }
+.guide-article thead { background: var(--inset); }
+.guide-article img { display: block; width: 100%; height: auto; border: 1px solid var(--silver); margin: 17px 0; }
+@media (max-width: 500px) {
+  .guide-article th, .guide-article td { padding: 6px; font-size: 13px; }
+  .guide-shell > div { gap: 12px; }
+}
+@media print {
+  @page { margin: 16mm; }
+  .guide-shell { display: none; }
+  .guide-page { width: auto; padding: 0; }
+  .guide-article { max-width: none; color: #000; font-size: 10pt; }
+  .guide-article :is(h2, h3) { break-after: avoid; }
+  .guide-article :is(img, pre, tr) { break-inside: avoid; }
+  .guide-article a { color: #000; }
+}

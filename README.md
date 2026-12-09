@@ -1,4 +1,6 @@
-# BrainLoop — Operation ECLIPSE
+# BrainLoop v1.0.0
+
+![BrainLoop wordmark](frontend/public/brand/wordmark.svg)
 
 A local, human-in-the-loop EEG seizure-**detection** research prototype: offline
 recorded replay → candidate events → patient/clinician feedback → gated
@@ -15,6 +17,7 @@ personalization judged on untouched future data. Inspired by Goldblum et al.,
 - **EEG monitoring** renders recorded signal samples in µV, with a dedicated channel gutter and synchronized classifier scores during replay. Amber shading marks candidate intervals. [Replay screenshot](docs/screenshots/monitoring-replay-desktop.png)
 - **Adaptive intelligence** compares each personalized version to its parent on a primary recording. The CHB-MIT candidate remains inactive after false alarms rose from 8 to 13 per hour. [Evaluation screenshot](docs/screenshots/adaptive-desktop.png)
 - **Design and verification** cover all six workspaces. [Design system](DESIGN_SYSTEM.md) · [Before and after](DESIGN_REVIEW.md) · [Test report](TEST_REPORT.md)
+- **The Field Guide** covers installation, every workspace, provider configuration, custom model development, reproducibility and offline RL research. Open **Guide** in the app or read [the Markdown edition](docs/FIELD_GUIDE.md). The browser edition supports printing and saving as PDF.
 
 ## The loop
 
@@ -129,6 +132,8 @@ npm.cmd run build
 ```
 
 ## Documentation index
+
+[Field Guide](docs/FIELD_GUIDE.md) · [Contributing](CONTRIBUTING.md) · [Citation](CITATION.cff)
 
 `DEMO_GUIDE.md` (presenter script) · `HACKATHON_PITCH.md` · `SCIENTIFIC_METHODS.md` ·
 `MODEL_CARD.md` · `DATASET_MANIFEST.md` · `LIMITATIONS.md` · `AUDIT_RESOLUTION.md`

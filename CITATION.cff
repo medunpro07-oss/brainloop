@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this research prototype, cite this repository and the original research and dataset sources described in the Field Guide."
+title: "BrainLoop"
+version: "1.0.0"
+type: software
+authors:
+  - name: "BrainLoop contributors"
+repository-code: "https://github.com/medunpro07-oss/brainloop"
+references:
+  - type: article
+    title: "Human–artificial intelligence collaboration for comanaging epilepsy in real time"
+    authors:
+      - family-names: Goldblum
+        given-names: Zack
+    journal: "Nature Medicine"
+    year: 2026
+    doi: "10.1038/s41591-026-04680-4"
+  - type: data
+    title: "CHB-MIT Scalp EEG Database"
+    authors:
+      - family-names: Guttag
+        given-names: John
+    year: 2010
+    version: "1.0.0"
+    doi: "10.13026/C2K01R"

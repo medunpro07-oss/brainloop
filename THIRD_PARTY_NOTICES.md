@@ -27,6 +27,7 @@ it is not legal advice.)
 | Pydantic / pydantic-settings | Config + request schemas | MIT |
 | joblib / httpx | Model artifacts / optional NIM HTTP client | BSD-3-Clause / BSD-3-Clause |
 | Next.js / React / ReactDOM | Frontend framework/UI | MIT |
+| Marked | Build-time rendering of the repository Field Guide | MIT |
 | Tailwind CSS (+ PostCSS plugin) | Styling | MIT |
 | Geist | Locally served interface font | SIL Open Font License 1.1, bundled in `frontend/public/fonts/OFL.txt` |
 | TypeScript + @types/* | Frontend types/toolchain | Apache-2.0 (TypeScript) / MIT (@types) |

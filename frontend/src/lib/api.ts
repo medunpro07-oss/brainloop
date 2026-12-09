@@ -154,7 +154,6 @@ export const api = {
   seedDemo: () => req<unknown>("/api/demo/seed", { method: "POST" }),
   demoFeedback: (recordingId = "synthetic_demo_adaptation") =>
     req<{ count: number }>("/api/demo/feedback", { method: "POST", body: JSON.stringify({ recording_id: recordingId }) }),
-  activity: () => req<{ id: string; kind: string; message: string; created_at: string }[]>("/api/activity?limit=30"),
   chat: (message: string) =>
     req<{ response: string; tools: { name: string; result?: unknown }[]; safety: { category?: string }; provider: string }>("/api/chat", {
       method: "POST",

@@ -22,7 +22,6 @@ const workspaces = [
 ] as const satisfies readonly { id: string; label: string; icon: IconName }[];
 
 type Workspace = typeof workspaces[number]["id"];
-type Activity = Awaited<ReturnType<typeof api.activity>>;
 
 export default function Home() {
   const [tab, setTab] = useState<Workspace>("overview");
@@ -31,7 +30,6 @@ export default function Home() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [recordings, setRecordings] = useState<RecordingInfo[]>([]);
   const [models, setModels] = useState<ModelInfo[]>([]);
-  const [activity, setActivity] = useState<Activity>([]);
   const [demoEvents, setDemoEvents] = useState<EventInfo[]>([]);
   const [demoEvaluations, setDemoEvaluations] = useState<EvaluationInfo[]>([]);
   const [connection, setConnection] = useState<"connecting" | "online" | "offline">("connecting");
@@ -55,14 +53,13 @@ export default function Home() {
 
   useEffect(() => {
     let current = true;
-    Promise.all([api.stats(), api.recordings(), api.models(), api.activity(),
+    Promise.all([api.stats(), api.recordings(), api.models(),
       api.events("synthetic_demo_adaptation"), api.evaluations("synthetic_demo_evaluation")])
-      .then(([snapshot, data, versions, history, events, evaluations]) => {
+      .then(([snapshot, data, versions, events, evaluations]) => {
         if (!current) return;
         setStats(snapshot);
         setRecordings(data);
         setModels(versions);
-        setActivity(history);
         setDemoEvents(events);
         setDemoEvaluations(evaluations);
         setConnection("online");
@@ -90,17 +87,17 @@ export default function Home() {
     </header>
     <div className="context"><div className="context-inner">
       <span><b>Research use only</b><span className="context-extra"> · Offline replay</span></span>
-      <details className="context-details">
+      <div className="context-links"><details className="context-details">
         <summary>{recording ? recording.is_synthetic ? "Synthetic context" : "CHB-MIT context" : "Recording context"}</summary>
         <div><p>Recording <code>{recording?.id ?? "Unavailable"}</code></p>
           <p>Active model <code>{activeModel?.id ?? "Unavailable"}</code></p>
           {model && model.id !== activeModel?.id && <p>Replay model <code>{model.id}</code></p>}
         </div>
-      </details>
+      </details><a className="context-guide" href="/guide">Guide</a></div>
     </div></div>
     <main className="workspace" id="workspace" tabIndex={-1}>
       {connection === "offline" && <Notice error>BrainLoop could not load the local API. <button className="text-button" onClick={changed}>Retry connection</button></Notice>}
-      {tab === "overview" && <Overview {...shared} stats={stats} activity={activity} demoEvents={demoEvents} demoEvaluations={demoEvaluations} />}
+      {tab === "overview" && <Overview {...shared} stats={stats} demoEvents={demoEvents} demoEvaluations={demoEvaluations} />}
       {tab === "monitoring" && <Monitoring {...shared} recording={recording} model={model} onRecording={(id) => { setRecordingId(id); setModelId(""); }} onModel={setModelId} />}
       {tab === "events" && <EventReview {...shared} />}
       {tab === "adaptive" && <Adaptive {...shared} />}

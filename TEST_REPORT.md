@@ -183,3 +183,14 @@ The 47 baseline file hashes in [the protected inventory](docs/protected-scientif
 One pre-existing regression path obtains its artifact directory from global settings. The initial baseline test run was started before the ignored model binaries were copied. A later unisolated test run overwrote the ignored `artifacts/models/personalized-synthetic-demo-v1.joblib`. The earliest captured bytes were restored and verified, and the final suite used separate artifact, data and database paths. The exact bytes of this ignored synthetic model before the first baseline test remain unverified. The tracked scientific evidence and real-data model copies matched their baselines. Application interaction checks used a separate SQLite snapshot.
 
 ECLIPSE is a local research-interface release. Founder aesthetic acceptance remains pending.
+
+---
+
+# Operation LEGACY — v1.0.0 handoff
+
+- Backend regression with isolated SQLite, data and artifact paths completed with **67 passing tests**. The scientific checkpoint still matches all 47 protected Git blobs. The ECLIPSE synthetic binary attestation caveat remains recorded above.
+- Frontend version in its package manifest is 0.1.0. The product and Python package release version is 1.0.0. The Next.js 15.5.29 production build and standalone TypeScript verification passed on Node.js 24.14.0.
+- Chromium opened the Guide through app navigation at 1440, 390 and 360 px without horizontal overflow. Chapter anchors, embedded images and linked local resources resolved. Print styles were exercised and desktop and mobile screenshots were captured.
+- The guided local test used the existing synthetic baseline, exercised WebSocket replay and inspected both recorded gate outcomes. A BrainChat round-trip returned a deterministic answer with local tool sources. No live provider was invoked.
+- Repository history was checked for common credential formats, machine-specific paths and prohibited data or runtime file classes. Repository screenshots show synthetic entries or existing research aggregates. The release archive excludes local EEG, model bundles, credentials, SQLite journals, environments and build output.
+- The install audit retains one moderate Next.js advisory and one high transitive PostCSS advisory. The private source release is an offline research handoff. The current policy and limitations are in [the Field Guide](docs/FIELD_GUIDE.md) and [LIMITATIONS.md](LIMITATIONS.md).

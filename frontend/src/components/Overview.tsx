@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api, fmt, fmtTime, type EvaluationInfo, type EventInfo, type ModelInfo, type RecordingInfo, type Stats } from "@/lib/api";
 import Icon from "./icons";
 import Logo from "./Logo";
-import { dateLabel, Notice } from "./ui";
+import { Notice } from "./ui";
 
 function LoopDiagram({ labelCount, evaluatedCount }: { labelCount?: number; evaluatedCount?: number }) {
   const feedback = labelCount === undefined ? "Feedback pending" : `${labelCount} with feedback`;
@@ -40,13 +40,12 @@ type Props = {
   stats: Stats | null;
   recordings: RecordingInfo[];
   models: ModelInfo[];
-  activity: Awaited<ReturnType<typeof api.activity>>;
   demoEvents: EventInfo[];
   demoEvaluations: EvaluationInfo[];
   onChanged: () => void;
 };
 
-export default function Overview({ stats, recordings, models, activity, demoEvents, demoEvaluations, onChanged }: Props) {
+export default function Overview({ stats, recordings, models, demoEvents, demoEvaluations, onChanged }: Props) {
   const [guide, setGuide] = useState(false);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
@@ -136,9 +135,5 @@ export default function Overview({ stats, recordings, models, activity, demoEven
         </details>
       </section>
     </div>
-    <section className="activity"><header className="section-head"><h2>Recent activity</h2></header>
-      <ul className="line-list">{activity.slice(0, 5).map((item) => <li key={item.id}><span>{item.message}</span><time dateTime={item.created_at}>{dateLabel(item.created_at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time></li>)}</ul>
-      {!activity.length && <p>No recent activity to display.</p>}
-    </section>
   </>;
 }

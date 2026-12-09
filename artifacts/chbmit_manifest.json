@@ -1,0 +1,337 @@
+{
+  "dataset": "CHB-MIT Scalp EEG Database",
+  "version": "1.0.0",
+  "doi": "10.13026/C2K01R",
+  "source": "https://physionet.org/content/chbmit/1.0.0/",
+  "license": "Open Data Commons Attribution License v1.0 (ODC-By 1.0)",
+  "license_url": "https://physionet.org/content/chbmit/view-license/1.0.0/",
+  "citation": "Guttag, J. (2010). CHB-MIT Scalp EEG Database (version 1.0.0). PhysioNet. https://doi.org/10.13026/C2K01R",
+  "acquired_at": "2026-12-09T09:21:55.396287+00:00",
+  "scope": "Selectively downloaded records only; not the complete 42.6 GB database.",
+  "files": [
+    {
+      "relative_path": "SHA256SUMS.txt",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/SHA256SUMS.txt",
+      "bytes": 73298,
+      "sha256_actual": "f1698efeb9fef887e55cedf6eda13386d9a888db663aec48b2aa194b7b753d2b",
+      "sha256_expected": null,
+      "integrity_verified": false
+    },
+    {
+      "relative_path": "chb01/chb01-summary.txt",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb01/chb01-summary.txt",
+      "bytes": 5355,
+      "sha256_actual": "77e86183845192d147c88a9bb4263c2b4a32e936c6236029770f86ca2ea023db",
+      "sha256_expected": "77e86183845192d147c88a9bb4263c2b4a32e936c6236029770f86ca2ea023db",
+      "integrity_verified": true
+    },
+    {
+      "relative_path": "chb02/chb02-summary.txt",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb02/chb02-summary.txt",
+      "bytes": 4471,
+      "sha256_actual": "a4a84999f666652479bc0340d49c98f9c018a53b155e3164500f035dc35b025a",
+      "sha256_expected": "a4a84999f666652479bc0340d49c98f9c018a53b155e3164500f035dc35b025a",
+      "integrity_verified": true
+    },
+    {
+      "relative_path": "chb03/chb03-summary.txt",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb03/chb03-summary.txt",
+      "bytes": 4935,
+      "sha256_actual": "8d74eb131a96959c7b2aec82215d232dc26c3012c4d98c2a1c5f5dac520f52b4",
+      "sha256_expected": "8d74eb131a96959c7b2aec82215d232dc26c3012c4d98c2a1c5f5dac520f52b4",
+      "integrity_verified": true
+    },
+    {
+      "relative_path": "chb04/chb04-summary.txt",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb04/chb04-summary.txt",
+      "bytes": 5645,
+      "sha256_actual": "5b4d79d2b50bb5dd4e9eb947d50bb797c3e066471d1bbc2a0f66dac1564a007d",
+      "sha256_expected": "5b4d79d2b50bb5dd4e9eb947d50bb797c3e066471d1bbc2a0f66dac1564a007d",
+      "integrity_verified": true
+    },
+    {
+      "relative_path": "chb05/chb05-summary.txt",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb05/chb05-summary.txt",
+      "bytes": 4911,
+      "sha256_actual": "6f8c1724c71aaee20523d138129c4f4366ed1f9bb7f220b146fc503661b6a3b4",
+      "sha256_expected": "6f8c1724c71aaee20523d138129c4f4366ed1f9bb7f220b146fc503661b6a3b4",
+      "integrity_verified": true
+    },
+    {
+      "relative_path": "chb06/chb06-summary.txt",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb06/chb06-summary.txt",
+      "bytes": 3083,
+      "sha256_actual": "87ec0c8cb06d61154634bbcf900f2e525e83778ea9bc4e7a2b3143e27bbfe019",
+      "sha256_expected": "87ec0c8cb06d61154634bbcf900f2e525e83778ea9bc4e7a2b3143e27bbfe019",
+      "integrity_verified": true
+    },
+    {
+      "relative_path": "chb10/chb10-summary.txt",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb10/chb10-summary.txt",
+      "bytes": 3605,
+      "sha256_actual": "f63fbc9359c894a81f92ed126f0b813eb3cfc279f9a17b068ed3680abc575353",
+      "sha256_expected": "f63fbc9359c894a81f92ed126f0b813eb3cfc279f9a17b068ed3680abc575353",
+      "integrity_verified": true
+    },
+    {
+      "relative_path": "chb01/chb01_01.edf",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb01/chb01_01.edf",
+      "bytes": 42399744,
+      "sha256_actual": "92ec026f633dca94ee74c2e2b67cf9d58aa50da700b650a1696cf497dac073e3",
+      "sha256_expected": "92ec026f633dca94ee74c2e2b67cf9d58aa50da700b650a1696cf497dac073e3",
+      "integrity_verified": true,
+      "recording_id": "chb01_01",
+      "subject_id": "chb01",
+      "seizures": [],
+      "file_start_clock": "11:42:54",
+      "file_end_clock": "12:42:54",
+      "summary_sampling_frequency_hz": 256.0
+    },
+    {
+      "relative_path": "chb01/chb01_03.edf",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb01/chb01_03.edf",
+      "bytes": 42399744,
+      "sha256_actual": "4c4a95a9b4331aeaadadd538763eb2e735950d9aa615b85ee6246c784be8ae90",
+      "sha256_expected": "4c4a95a9b4331aeaadadd538763eb2e735950d9aa615b85ee6246c784be8ae90",
+      "integrity_verified": true,
+      "recording_id": "chb01_03",
+      "subject_id": "chb01",
+      "seizures": [
+        [
+          2996.0,
+          3036.0
+        ]
+      ],
+      "file_start_clock": "13:43:04",
+      "file_end_clock": "14:43:04",
+      "summary_sampling_frequency_hz": 256.0
+    },
+    {
+      "relative_path": "chb01/chb01_15.edf",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb01/chb01_15.edf",
+      "bytes": 42399744,
+      "sha256_actual": "00157966600e41bec0754d189d4fb92b020b214cb7e559df1421c6dc29ee8eca",
+      "sha256_expected": "00157966600e41bec0754d189d4fb92b020b214cb7e559df1421c6dc29ee8eca",
+      "integrity_verified": true,
+      "recording_id": "chb01_15",
+      "subject_id": "chb01",
+      "seizures": [
+        [
+          1732.0,
+          1772.0
+        ]
+      ],
+      "file_start_clock": "01:44:44",
+      "file_end_clock": "2:44:44",
+      "summary_sampling_frequency_hz": 256.0
+    },
+    {
+      "relative_path": "chb02/chb02_01.edf",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb02/chb02_01.edf",
+      "bytes": 42399744,
+      "sha256_actual": "0a04cd84c2e1ea5d656a77ec5b3700001c03737f74c5b78c47147e365a27b5f0",
+      "sha256_expected": "0a04cd84c2e1ea5d656a77ec5b3700001c03737f74c5b78c47147e365a27b5f0",
+      "integrity_verified": true,
+      "recording_id": "chb02_01",
+      "subject_id": "chb02",
+      "seizures": [],
+      "file_start_clock": "15:29:39",
+      "file_end_clock": "16:29:39",
+      "summary_sampling_frequency_hz": 256.0
+    },
+    {
+      "relative_path": "chb02/chb02_16+.edf",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb02/chb02_16+.edf",
+      "bytes": 42399744,
+      "sha256_actual": "91a03231155653ec6c9ab76a55f0498a185fabd0767a8f1e1c54058516e6f39e",
+      "sha256_expected": "91a03231155653ec6c9ab76a55f0498a185fabd0767a8f1e1c54058516e6f39e",
+      "integrity_verified": true,
+      "recording_id": "chb02_16+",
+      "subject_id": "chb02",
+      "seizures": [
+        [
+          2972.0,
+          3053.0
+        ]
+      ],
+      "file_start_clock": "10:50:23",
+      "file_end_clock": "11:50:23",
+      "summary_sampling_frequency_hz": 256.0
+    },
+    {
+      "relative_path": "chb02/chb02_16.edf",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb02/chb02_16.edf",
+      "bytes": 11299328,
+      "sha256_actual": "b50345b4b7d35d2735e3d2fc5f7df3e39a60916a881a11f2cd40337e529ea3fa",
+      "sha256_expected": "b50345b4b7d35d2735e3d2fc5f7df3e39a60916a881a11f2cd40337e529ea3fa",
+      "integrity_verified": true,
+      "recording_id": "chb02_16",
+      "subject_id": "chb02",
+      "seizures": [
+        [
+          130.0,
+          212.0
+        ]
+      ],
+      "file_start_clock": "09:31:46",
+      "file_end_clock": "9:47:45",
+      "summary_sampling_frequency_hz": 256.0
+    },
+    {
+      "relative_path": "chb02/chb02_19.edf",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb02/chb02_19.edf",
+      "bytes": 42399744,
+      "sha256_actual": "aba9992dff5a153a05258427362b5147a39999ff1719cec6be31d86abf5f3e68",
+      "sha256_expected": "aba9992dff5a153a05258427362b5147a39999ff1719cec6be31d86abf5f3e68",
+      "integrity_verified": true,
+      "recording_id": "chb02_19",
+      "subject_id": "chb02",
+      "seizures": [
+        [
+          3369.0,
+          3378.0
+        ]
+      ],
+      "file_start_clock": "13:50:45",
+      "file_end_clock": "14:50:45",
+      "summary_sampling_frequency_hz": 256.0
+    },
+    {
+      "relative_path": "chb03/chb03_01.edf",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb03/chb03_01.edf",
+      "bytes": 42399744,
+      "sha256_actual": "74f1ebc1334c4d52a132513c8ecab03d15d5b8ecbd91c7fdc71346bf69797d02",
+      "sha256_expected": "74f1ebc1334c4d52a132513c8ecab03d15d5b8ecbd91c7fdc71346bf69797d02",
+      "integrity_verified": true,
+      "recording_id": "chb03_01",
+      "subject_id": "chb03",
+      "seizures": [
+        [
+          362.0,
+          414.0
+        ]
+      ],
+      "file_start_clock": "13:23:36",
+      "file_end_clock": "14:23:36",
+      "summary_sampling_frequency_hz": 256.0
+    },
+    {
+      "relative_path": "chb03/chb03_02.edf",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb03/chb03_02.edf",
+      "bytes": 42399744,
+      "sha256_actual": "de8bdcd1f1edd0da5b56d97056ddee16b95d98f6a9ee1d5759342f3cae6b8d22",
+      "sha256_expected": "de8bdcd1f1edd0da5b56d97056ddee16b95d98f6a9ee1d5759342f3cae6b8d22",
+      "integrity_verified": true,
+      "recording_id": "chb03_02",
+      "subject_id": "chb03",
+      "seizures": [
+        [
+          731.0,
+          796.0
+        ]
+      ],
+      "file_start_clock": "14:23:39",
+      "file_end_clock": "15:23:39",
+      "summary_sampling_frequency_hz": 256.0
+    },
+    {
+      "relative_path": "chb04/chb04_01.edf",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb04/chb04_01.edf",
+      "bytes": 169556992,
+      "sha256_actual": "f2dd6eab9275578e8a43235b60f08ead3cb2ef3175098d9d71035e3f5c740bef",
+      "sha256_expected": "f2dd6eab9275578e8a43235b60f08ead3cb2ef3175098d9d71035e3f5c740bef",
+      "integrity_verified": true,
+      "recording_id": "chb04_01",
+      "subject_id": "chb04",
+      "seizures": [],
+      "file_start_clock": "18:01:25",
+      "file_end_clock": "22:01:23",
+      "summary_sampling_frequency_hz": 256.0
+    },
+    {
+      "relative_path": "chb04/chb04_05.edf",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb04/chb04_05.edf",
+      "bytes": 112302080,
+      "sha256_actual": "b7a8cbe951a4c0e6d43edd258c6c5dc891880d9c75e1cec46c7c7682d6683f43",
+      "sha256_expected": "b7a8cbe951a4c0e6d43edd258c6c5dc891880d9c75e1cec46c7c7682d6683f43",
+      "integrity_verified": true,
+      "recording_id": "chb04_05",
+      "subject_id": "chb04",
+      "seizures": [
+        [
+          7804.0,
+          7853.0
+        ]
+      ],
+      "file_start_clock": "10:02:37",
+      "file_end_clock": "12:41:33",
+      "summary_sampling_frequency_hz": 256.0
+    },
+    {
+      "relative_path": "chb05/chb05_06.edf",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb05/chb05_06.edf",
+      "bytes": 42399744,
+      "sha256_actual": "8a15d8871289ff5947136c2bbd4482af9a9ac30d402efd3357993b064e86a2fd",
+      "sha256_expected": "8a15d8871289ff5947136c2bbd4482af9a9ac30d402efd3357993b064e86a2fd",
+      "integrity_verified": true,
+      "recording_id": "chb05_06",
+      "subject_id": "chb05",
+      "seizures": [
+        [
+          417.0,
+          532.0
+        ]
+      ],
+      "file_start_clock": "22:21:25",
+      "file_end_clock": "23:21:25",
+      "summary_sampling_frequency_hz": 256.0
+    },
+    {
+      "relative_path": "chb05/chb05_13.edf",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb05/chb05_13.edf",
+      "bytes": 42399744,
+      "sha256_actual": "2691a118f880811b0c74b9314bbae7a659870325932c32a08b0a569f5ff29a81",
+      "sha256_expected": "2691a118f880811b0c74b9314bbae7a659870325932c32a08b0a569f5ff29a81",
+      "integrity_verified": true,
+      "recording_id": "chb05_13",
+      "subject_id": "chb05",
+      "seizures": [
+        [
+          1086.0,
+          1196.0
+        ]
+      ],
+      "file_start_clock": "05:22:15",
+      "file_end_clock": "6:22:15",
+      "summary_sampling_frequency_hz": 256.0
+    },
+    {
+      "relative_path": "chb06/chb06_01.edf",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb06/chb06_01.edf",
+      "bytes": 169898496,
+      "sha256_actual": "ce4499133ba1353546591eb6f47909f04f1670d61bfee8bcd7de56b9f648b5da",
+      "sha256_expected": "ce4499133ba1353546591eb6f47909f04f1670d61bfee8bcd7de56b9f648b5da",
+      "integrity_verified": true,
+      "recording_id": "chb06_01",
+      "subject_id": "chb06",
+      "seizures": [],
+      "file_start_clock": "19:08:32",
+      "file_end_clock": "23:08:59",
+      "summary_sampling_frequency_hz": 256.0
+    },
+    {
+      "relative_path": "chb10/chb10_01.edf",
+      "source_url": "https://physionet.org/files/chbmit/1.0.0/chb10/chb10_01.edf",
+      "bytes": 85028864,
+      "sha256_actual": "217360eee85a7e6dc7ade9d7309c8cf09ae9314195c6cdeeafb5b95dcdf4ce14",
+      "sha256_expected": "217360eee85a7e6dc7ade9d7309c8cf09ae9314195c6cdeeafb5b95dcdf4ce14",
+      "integrity_verified": true,
+      "recording_id": "chb10_01",
+      "subject_id": "chb10",
+      "seizures": [],
+      "file_start_clock": "17:52:43",
+      "file_end_clock": "19:53:03",
+      "summary_sampling_frequency_hz": 256.0
+    }
+  ]
+}

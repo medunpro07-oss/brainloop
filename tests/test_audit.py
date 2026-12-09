@@ -264,6 +264,36 @@ def test_promotion_gate_rejects_inferior_candidate_integration(seeded):
     assert repo.get_model(candidate_id).status == "candidate"  # remains inspectable, not activated
 
 
+def test_promotion_gate_uses_predeclared_primary_recording(seeded):
+    # A favourable secondary evaluation must not shop the gate past a failing
+    # primary endpoint recorded in partition-validation evidence.
+    _settings, repo, client = seeded
+    baseline = repo.get_model(BASELINE_ID)
+    candidate_id = "personalized-synthetic-demo-gateprimary"
+    evidence = {**_EVIDENCE, "evaluation_recording_id": EVAL_ID}
+    repo.save_model({
+        "id": candidate_id, "parent_id": BASELINE_ID, "family": "synthetic-demo",
+        "kind": "personalized", "status": "candidate",
+        "artifact_path": baseline.artifact_path, "training_cache_path": baseline.training_cache_path,
+        "threshold": 0.55, "channels": baseline.channels, "feature_names": baseline.feature_names,
+        "preprocess_config": baseline.preprocess_config, "feature_config": baseline.feature_config,
+        "training_config": {"partition_validation": evidence},
+    }, preserve_existing_status=False)
+    good = {"event_sensitivity": 1.0, "false_alarms_per_hour": 0.0, "reference_events": 2,
+            "window_sensitivity": 0.9, "auprc": 0.99, "predicted_events": 2}
+    bad = {**good, "event_sensitivity": 0.0}
+    for model_id, metrics, rec in [
+        (BASELINE_ID, good, EVAL_ID), (candidate_id, bad, EVAL_ID),
+        (BASELINE_ID, good, ADAPT_ID), (candidate_id, good, ADAPT_ID),  # favourable secondary, recorded later
+    ]:
+        repo.record_evaluation({"model_version_id": model_id, "recording_id": rec,
+                                "partition": "final_held_out_cross_subject_synthetic",
+                                "metrics": metrics, "confusion_matrix": [[1, 0], [0, 1]], "evaluation_config": {}})
+    gate = client.get(f"/api/models/{candidate_id}/promotion-gate").json()
+    assert gate["evaluation_recording_id"] == EVAL_ID
+    assert gate["passed"] is False
+
+
 # ----------------------------------------------------------------- BL-006
 def test_feature_cache_signature_covers_content_annotations_and_config(seeded):
     _settings, repo, _client = seeded

@@ -364,10 +364,16 @@ class Repository:
                     "parent_model_id": target.parent_id, "manual_promotion_only": True,
                     "note": "Baseline models are not gated; promoting a baseline is the rollback path.",
                 }
-            cand_eval = session.scalar(
-                select(ModelEvaluation).where(ModelEvaluation.model_version_id == model_id)
-                .order_by(ModelEvaluation.created_at.desc())
-            )
+            # BL-005: judge on the predeclared primary evaluation recording from
+            # partition-validation evidence, never on whichever evaluation happens
+            # to be newest (that would let a favourable secondary recording shop
+            # the gate). Fall back to the latest evaluation only if unrecorded.
+            evidence = (target.training_config or {}).get("partition_validation") or {}
+            primary_recording = evidence.get("evaluation_recording_id")
+            cand_query = select(ModelEvaluation).where(ModelEvaluation.model_version_id == model_id)
+            if primary_recording:
+                cand_query = cand_query.where(ModelEvaluation.recording_id == primary_recording)
+            cand_eval = session.scalar(cand_query.order_by(ModelEvaluation.created_at.desc()))
             parent_metrics = None
             parent_recording_id = None
             if cand_eval is not None and target.parent_id:

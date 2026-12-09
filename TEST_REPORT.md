@@ -154,3 +154,32 @@ v0.1 to v1.0). Evidence:
   `.env.example` template); `.gitignore` covers venv, node_modules, .next,
   caches, DB, real EDFs, model artifacts, logs, egg-info, release zips.
   No project license selected (see `THIRD_PARTY_NOTICES.md`); nothing published.
+
+---
+
+# Operation ECLIPSE — 9 December 2026
+
+## Baseline and final checks
+
+- Local checkpoint `checkpoint/eclipse-monarch` resolves to `0012420`. Original production build, standalone TypeScript check and complete backend regression suite passed. The baseline run reported **67 passing tests**. Each original workspace was captured and inspected in Chrome.
+- Final production build passed with Next.js 15.5.29 and the standalone TypeScript check passed. The repository has no separate frontend test suite.
+- The protected backend suite passed **67 tests** again on the final isolated run. Pytest reported two existing dependency deprecation warnings and one asyncio fixture-scope warning at startup.
+- Chromium rendered Overview, Monitoring, Event Review, Adaptive Intelligence, BrainChat and Patient Logs at 1920 × 1080, 1440 × 900, 1280 × 800, 768 × 900, 390 × 844 and 360 × 800. The document width fit the viewport at all 36 combinations. Mobile used touch viewport emulation. Keyboard tab focus and reduced-motion CSS were exercised in Chrome.
+- Repeated screenshot inspection drove two correction passes. [Design review and screenshot pairs](DESIGN_REVIEW.md)
+- A fresh local clone of source commit `4432e45` completed `scripts/setup.ps1` with a new Python environment, lockfile install, production build and seed using an existing synthetic baseline. Seed reported `created: false` and replayed 179 windows with five candidates. The final two workspace copy changes were production-built and browser-tested in the release checkout. Fresh setup reported inherited npm advisories for Next.js (moderate) and transitive PostCSS (high). The frontend dependency manifest and lockfile match the baseline.
+
+## Browser interaction evidence
+
+- **Overview and replay.** Guided seed completed using existing model versions. Real and synthetic recording selection loaded actual waveform data, including 18 channels for CHB-MIT. Synthetic WebSocket replay paused and resumed at the same displayed position, ran to completion, retained candidate IDs on a repeat replay, and reset to the raw preview. The REST batch replay completed. The browser recovered from a blocked waveform fetch and from a genuinely offline WebSocket attempt after the Chrome connection was restored. A URL-blocking probe alone did not intercept WebSockets, so the recovery was verified with Chromium in offline mode.
+- **Event Review.** Both annotation roles persisted through the API. The clinician label took precedence. Synthetic demonstration feedback and review history remained available.
+- **Adaptive Intelligence.** Real CHB-MIT gate failed for primary recording `chb02_16+` at **8 → 13 false alarms/hour**. The saved synthetic candidate passed, was manually promoted, rolled back to the baseline, and the previously active version was restored in the isolated database. The existing backend regression `test_demo_feedback_then_train_evaluate_promote` exercised candidate training and promotion in its test fixture. The browser walkthrough used saved models under the founder’s restriction on new training.
+- **BrainChat.** The app returned a deterministic local answer with typed source attribution. The existing medication-advice refusal and emergency router were exercised without an external LLM.
+- **Journal.** Symptom, medication and sleep entries persisted. Invalid sleep timing preserved the form values and was corrected and saved in the same dialog.
+
+## Scientific integrity
+
+The 47 baseline file hashes in [the protected inventory](docs/protected-scientific-files.sha256) matched at final verification in this workspace. The protected Git tree also matches the checkpoint. It includes backend code, tests, registration and experiment scripts, tracked evaluation artifacts and the scientific reports. The manifest hashes the Windows worktree files. Git archives retain canonical Git line endings.
+
+One pre-existing regression path obtains its artifact directory from global settings. The initial baseline test run was started before the ignored model binaries were copied. A later unisolated test run overwrote the ignored `artifacts/models/personalized-synthetic-demo-v1.joblib`. The earliest captured bytes were restored and verified, and the final suite used separate artifact, data and database paths. The exact bytes of this ignored synthetic model before the first baseline test remain unverified. The tracked scientific evidence and real-data model copies matched their baselines. Application interaction checks used a separate SQLite snapshot.
+
+ECLIPSE is a local research-interface release. Founder aesthetic acceptance remains pending.

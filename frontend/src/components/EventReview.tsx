@@ -166,7 +166,7 @@ export default function EventReview({ recordings, models, revision, onChanged }:
 
   return <section>
     <PageHead title="Event review" description="Inspect candidate intervals and record patient feedback or clinician review."/>
-    <details className="filter-disclosure"><summary>Filter candidates</summary><div className="toolbar review-filters">
+    <details className="filter-disclosure"><summary>Filters and demo feedback</summary><div className="toolbar review-filters">
       <label>Recording<select value={recordingId} onChange={(change) => setRecordingId(change.target.value)}>
         <option value="">All recordings</option>
         {recordings.map((item) => <option value={item.id} key={item.id}>{item.id}</option>)}

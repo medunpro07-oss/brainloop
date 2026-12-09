@@ -155,7 +155,7 @@ export default function Monitoring({ recordings, models, recording, model, onRec
         {models.filter((item) => item.family === recording?.model_family).map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
       </select></label>
       {recording && <div className="channel-rate"><strong>{recording.sfreq} Hz · {recording.channels.length} channels</strong>
-        <span>{recording.is_synthetic ? "Synthetic recording" : `${recording.source.toUpperCase()} research EEG`} · {recording.partition}</span></div>}
+        <span>{recording.is_synthetic ? "Synthetic recording" : recording.source === "chbmit" ? "CHB-MIT research EEG" : `${recording.source} research EEG`} · {recording.partition}</span></div>}
     </div>
     {error && <Notice error>{error}</Notice>}
     {notice && <Notice>{notice}</Notice>}

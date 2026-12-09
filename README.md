@@ -1,4 +1,4 @@
-# BrainLoop v1.0 — Operation CORTEX FINAL
+# BrainLoop — Operation ECLIPSE
 
 A local, human-in-the-loop EEG seizure-**detection** research prototype: offline
 recorded replay → candidate events → patient/clinician feedback → gated
@@ -10,21 +10,11 @@ personalization judged on untouched future data. Inspired by Goldblum et al.,
 > patient monitoring, or monitoring unsuspecting people. Scores are uncalibrated.
 > Synthetic results validate software only. See `LIMITATIONS.md`.
 
-![Overview dashboard](docs/screenshots/overview-desktop.png)
+![BrainLoop Overview with the recorded EEG feedback workflow and live research inventory](docs/screenshots/overview-desktop.png)
 
-*Overview: clearly labelled synthetic vs real (CHB-MIT) data, active models with
-provenance, and the guided-demo workflow.*
-
-![Monitoring replay](docs/screenshots/monitoring-desktop.png)
-
-*Monitoring: accelerated **offline** replay of a finished recording. Pink shading =
-windows at/above the locked threshold. This is not live monitoring.*
-
-![Adaptive intelligence](docs/screenshots/adaptive-desktop.png)
-
-*Adaptive: baseline-vs-personalized comparisons from stored metrics, with the
-predeclared promotion gate prominent. The real-data chb02 candidate fails the gate
-(FA/h 8→13) and is deliberately not promoted.*
+- **EEG monitoring** renders recorded signal samples in µV, with a dedicated channel gutter and synchronized classifier scores during replay. Amber shading marks candidate intervals. [Replay screenshot](docs/screenshots/monitoring-replay-desktop.png)
+- **Adaptive intelligence** compares each personalized version to its parent on a primary recording. The CHB-MIT candidate remains inactive after false alarms rose from 8 to 13 per hour. [Evaluation screenshot](docs/screenshots/adaptive-desktop.png)
+- **Design and verification** cover all six workspaces. [Design system](DESIGN_SYSTEM.md) · [Before and after](DESIGN_REVIEW.md) · [Test report](TEST_REPORT.md)
 
 ## The loop
 
@@ -49,27 +39,32 @@ honestly, including poor precision/false-alarm results: `MODEL_CARD.md`.
 Prerequisites: Python 3.11+ (3.12 recommended), Node.js 20+, Git.
 
 ```powershell
-git clone <this-repo> brainloop
-cd brainloop
-
-# One-shot setup: creates .venv, installs pinned Python deps (requirements.txt),
-# npm ci from the lockfile, builds the frontend, seeds the synthetic demo.
+# From the repository root or extracted release folder
 .\scripts\setup.ps1
-
-# Start both servers (API :8000, frontend :3000), then open http://127.0.0.1:3000
 .\scripts\start.ps1
 ```
 
-Manual equivalent:
+Open [the local BrainLoop app](http://127.0.0.1:3000). Setup installs dependencies, builds the frontend and seeds the local synthetic demo. The API listens on port 8000.
+
+For a manual installation, run these commands from the repository root.
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt   # note: sqlalchemy pinned <2.1 (see below)
-cd frontend; npm ci; npm run build; cd ..
+Push-Location frontend
+npm.cmd ci
+npm.cmd run build
+Pop-Location
 $env:PYTHONPATH = "backend"
 .\.venv\Scripts\python.exe -m brainloop.cli seed-demo
-.\.venv\Scripts\python.exe -m brainloop.cli serve               # API on :8000
-cd frontend; npm start -- --port 3000 --hostname 127.0.0.1      # in a second terminal
+.\.venv\Scripts\python.exe -m uvicorn brainloop.api.app:app --host 127.0.0.1 --port 8000
+```
+
+Start the frontend from a second PowerShell session at the repository root.
+
+```powershell
+Set-Location frontend
+npm.cmd run start -- --port 3000 --hostname 127.0.0.1
 ```
 
 > Host note: on machines with Windows Application Control, SQLAlchemy 2.1's
@@ -79,13 +74,9 @@ cd frontend; npm start -- --port 3000 --hostname 127.0.0.1      # in a second te
 Configuration via `.env` (see `.env.example`): database/data/artifact paths, CORS,
 optional NIM settings (**off by default**; the demo needs no API key or network).
 
-## Demo walkthrough (2 minutes)
+## Guided demonstration
 
-Overview → **1 · Seed demo** → **Monitoring → Play replay** → **Event review**
-(label events, or *simulate patient feedback*) → **Adaptive → Train candidate &
-evaluate → Check promotion gate → Promote**. Then ask BrainChat *"How well did the
-personalized model perform?"* — and try *"Should I double my tablets tonight?"*
-to see the safety router refuse. Full script: `DEMO_GUIDE.md`.
+From Overview, choose **Guided demo** and **Seed demo**. In Monitoring, start and pause replay. Use Event Review to inspect the same candidate intervals and add feedback. Adaptive Intelligence shows the primary gate and the version’s parent. A fresh synthetic database can create a candidate through **Train and evaluate**. A database with a saved candidate can demonstrate the gate and rollback using that version. Ask BrainChat about unreviewed events and record a synthetic journal entry. [Presenter walkthrough](DEMO_GUIDE.md)
 
 ## Architecture
 
@@ -102,7 +93,7 @@ backend/brainloop/
                replay,adaptation,demo,chat,logs,activity}, WS /ws/replay/{id}
   cli.py       `brainloop` console script (seed-demo, replay, train-personalized,
                promotion-gate, promote, serve, …)
-frontend/      Next.js 15 + React 19 + TypeScript + Tailwind — collapsible sidebar,
+frontend/      Next.js 15 + React 19 + TypeScript, local Geist and native CSS,
                six workspaces (Overview, Monitoring, Event Review, Adaptive,
                BrainChat, Patient Logs), desktop + mobile layouts
 tests/         67 pytest tests (pipeline, events/metrics, modeling, API, audit regressions)
@@ -132,7 +123,9 @@ File-level provenance (recording, seizures, role, checksums):
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q    # 67 passed at v1.0 release
-cd frontend; npm run build
+Set-Location frontend
+.\node_modules\.bin\tsc.cmd --noEmit --incremental false
+npm.cmd run build
 ```
 
 ## Documentation index

@@ -1,310 +1,216 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, fmt, type EvaluationInfo, type ModelInfo, type RecordingInfo } from "@/lib/api";
-import { Badge, Card, CardTitle, EmptyState, ErrorBanner, LoadingBlock } from "./ui";
+import { Empty, Notice, PageHead } from "./ui";
+import Icon from "./icons";
 
-function MetricCell({ v, digits = 3 }: { v: unknown; digits?: number }) {
-  const n = typeof v === "number" ? v : null;
-  return <span>{n == null ? "n/a" : fmt(n, digits)}</span>;
+type Gate = Awaited<ReturnType<typeof api.promotionGate>>;
+
+const metrics = [
+  ["event_sensitivity", "Event sensitivity", 3],
+  ["strict_event_sensitivity", "Strict event sensitivity", 3],
+  ["false_alarms_per_hour", "False alarms / hour", 1],
+  ["event_precision", "Event precision", 3],
+  ["window_sensitivity", "Window sensitivity", 3],
+  ["window_specificity", "Window specificity", 3],
+  ["auprc", "Precision–recall area", 3],
+] as const;
+
+function numberAt(values: Record<string, unknown> | undefined, key: string) {
+  const value = values?.[key];
+  return typeof value === "number" ? value : null;
 }
 
-function deltaVal(a: unknown, b: unknown): number | null {
-  return typeof a === "number" && typeof b === "number" ? a - b : null;
+function primaryId(model: ModelInfo) {
+  const evidence = model.training_config.partition_validation;
+  if (!evidence || typeof evidence !== "object" || !("evaluation_recording_id" in evidence)) return undefined;
+  return typeof evidence.evaluation_recording_id === "string" ? evidence.evaluation_recording_id : undefined;
 }
 
-export default function Adaptive({ recordings, models, refreshKey, onChanged }: {
-  recordings: RecordingInfo[];
-  models: ModelInfo[];
-  refreshKey: number;
-  onChanged: () => void;
+function MetricTable({ baseline, candidate }: { baseline?: Record<string, unknown>; candidate?: Record<string, unknown> }) {
+  return <table className="metric-table">
+    <thead><tr><th scope="col">Measure</th><th scope="col">Baseline</th><th scope="col">Candidate</th><th scope="col">Change</th></tr></thead>
+    <tbody>{metrics.map(([key, label, digits]) => {
+      const a = numberAt(baseline, key);
+      const b = numberAt(candidate, key);
+      const delta = a === null || b === null ? null : b - a;
+      return <tr key={key} className={key === "false_alarms_per_hour" ? "key-metric" : ""}>
+        <th scope="row">{label}</th><td>{fmt(a, digits)}</td><td>{fmt(b, digits)}</td>
+        <td>{delta === null ? "—" : `${delta > 0 ? "+" : ""}${fmt(delta, digits)}`}</td>
+      </tr>;
+    })}</tbody>
+  </table>;
+}
+
+export default function Adaptive({ recordings, models, revision, onChanged }: {
+  recordings: RecordingInfo[]; models: ModelInfo[]; revision: number; onChanged: () => void;
 }) {
-  const [evaluations, setEvaluations] = useState<EvaluationInfo[] | null>(null);
+  const [evaluations, setEvaluations] = useState<EvaluationInfo[]>();
+  const [gates, setGates] = useState<Record<string, Gate | null>>({});
   const [baselineId, setBaselineId] = useState("baseline-synthetic-demo-v1");
-  const [evalRecordingId, setEvalRecordingId] = useState("synthetic_demo_evaluation");
+  const [evalId, setEvalId] = useState("synthetic_demo_evaluation");
+  const [selected, setSelected] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [gates, setGates] = useState<Record<string, { passed: boolean; reasons: string[] }>>({});
+  const [confirm, setConfirm] = useState<ModelInfo>();
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const baselines = models.filter((m) => m.kind === "baseline");
+  const baseline = baselines.find((m) => m.id === baselineId) ?? baselines[0];
+  const available = recordings.filter((r) => r.model_family === baseline?.family);
+  const evaluation = available.find((r) => r.id === evalId) ?? available.find((r) => r.partition.includes("evaluation")) ?? available[0];
 
-  const load = useCallback(async () => {
-    try {
-      setEvaluations(await api.evaluations());
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      setEvaluations([]);
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load, refreshKey]);
-
-  // Auto-fetch promotion gates for personalized candidates so the gate verdict
-  // is prominent without an extra click (manual re-check remains available).
   useEffect(() => {
-    let alive = true;
-    const candidates = models.filter((m) => m.kind === "personalized");
-    Promise.all(candidates.map(async (m) => {
-      try { return [m.id, await api.promotionGate(m.id)] as const; } catch { return null; }
-    })).then((rows) => {
-      if (!alive) return;
-      const next: Record<string, { passed: boolean; reasons: string[] }> = {};
-      for (const row of rows) if (row) next[row[0]] = row[1];
-      setGates(next);
+    let current = true;
+    api.evaluations().then((rows) => { if (current) setEvaluations(rows); })
+      .catch((failure) => { if (current) setError(String(failure)); });
+    Promise.all(models.filter((model) => model.kind === "personalized").map(async (model) => {
+      const result = await api.promotionGate(model.id).catch(() => null);
+      return [model.id, result] as const;
+    })).then((values) => { if (current) setGates(Object.fromEntries(values)); });
+    return () => { current = false; };
+  }, [models, revision]);
+
+  const action = async (name: string, operation: () => Promise<string>) => {
+    setBusy(name);
+    setError("");
+    setNotice("");
+    try { setNotice(await operation()); }
+    catch (failure) { setError(String(failure)); }
+    finally { setBusy(""); }
+  };
+
+  const check = (id: string) => action(id, async () => {
+    const result = await api.promotionGate(id);
+    setGates((previous) => ({ ...previous, [id]: result }));
+    return result.passed ? "Promotion gate passed." : "Promotion gate refused promotion.";
+  });
+
+  const promote = (model: ModelInfo) => action(model.id, async () => {
+    await api.promote(model.id, model.kind === "baseline" ? "frontend_rollback" : "frontend_promotion");
+    setConfirm(undefined);
+    onChanged();
+    return `${model.id} is active. The previous active version in this family was archived.`;
+  });
+
+  const train = () => {
+    if (baseline && evaluation) action("train", async () => {
+      const result = await api.trainPersonalized(baseline.id, evaluation.id);
+      const group = evaluation.is_synthetic ? "synthetic" : "real";
+      setSelected((previous) => ({ ...previous, [group]: result.candidate_model_id }));
+      onChanged();
+      return `Candidate ${result.candidate_model_id} evaluated on ${evaluation.id}. Review the gate before promotion.`;
     });
-    return () => { alive = false; };
-  }, [models, refreshKey]);
-
-  const checkGate = async (id: string) => {
-    setBusy(`gate:${id}`);
-    setError(null);
-    try {
-      const g = await api.promotionGate(id);
-      setGates((prev) => ({ ...prev, [id]: g }));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy("");
-    }
   };
 
-  const train = async () => {
-    setBusy("train");
-    setMessage(null);
-    setError(null);
-    try {
-      const r = await api.trainPersonalized(baselineId, evalRecordingId);
-      setMessage(
-        `Candidate ${r.candidate_model_id} trained from eligible feedback on earlier recordings only and evaluated against the baseline on the identical untouched ${evalRecordingId}. It is NOT promoted — check the gate below, then promote manually only if it passes.`
-      );
-      onChanged();
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy("");
-    }
-  };
+  const personalized = models.filter((model) => model.kind === "personalized");
+  const synthetic = (model: ModelInfo) => recordings.find((r) => r.id === primaryId(model))?.is_synthetic ??
+    recordings.find((r) => r.model_family === model.family)?.is_synthetic ?? (model.family === "synthetic-demo");
+  const groups = [
+    { id: "real", title: "Real-data evaluation", models: personalized.filter((m) => !synthetic(m)) },
+    { id: "synthetic", title: "Synthetic demonstration", models: personalized.filter(synthetic) },
+  ];
+  const syntheticModel = groups[1].models.find((item) => item.id === selected.synthetic) ?? groups[1].models[0];
+  const syntheticGate = syntheticModel ? gates[syntheticModel.id] : undefined;
 
-  const promote = async (id: string) => {
-    if (!window.confirm(`Promote ${id} to active? The previously active model in its family will be archived (retained for rollback). Personalized candidates must pass the promotion gate.`)) return;
-    setBusy(`promote:${id}`);
-    setError(null);
-    try {
-      await api.promote(id, "frontend_promotion");
-      setMessage(`Model ${id} is now active. The previous active model was archived and can be re-promoted (rollback).`);
-      onChanged();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy("");
-    }
-  };
+  return <section>
+    <PageHead title="Adaptive intelligence" description="Did personalization improve detection enough to justify promotion?">
+      {syntheticModel && <a className="inline-link secondary-experiment" href="#synthetic-decision">
+        {syntheticGate ? `Synthetic gate ${syntheticGate.passed ? "passed" : "failed"}` : "Synthetic evaluation"} <Icon name="diagonal" size={15}/>
+      </a>}
+    </PageHead>
+    {(error || notice) && <div className="adaptive-notices">{error && <Notice error>{error} <button className="text-button" onClick={() => { setError(""); onChanged(); }}>Refresh evidence</button></Notice>}
+      {notice && <Notice>{notice}</Notice>}</div>}
+    {confirm && <div className="confirmation" role="group" aria-label="Confirm model activation">
+      <div><h2>{confirm.kind === "baseline" ? "Confirm baseline activation" : "Confirm candidate promotion"}</h2>
+        <p><code>{confirm.id}</code> will become the active research model in its family.</p></div>
+      <div className="actions"><button className="button" disabled={!!busy} onClick={() => setConfirm(undefined)}>Cancel</button>
+        <button className="button primary" disabled={!!busy} onClick={() => promote(confirm)}>{busy ? "Activating…" : "Confirm activation"}</button></div>
+    </div>}
+    {!evaluations && !error && <Notice>Loading model evaluations…</Notice>}
+    {evaluations && !personalized.length && <Empty title="No candidates evaluated">Train a candidate once eligible feedback is available.</Empty>}
+    {groups.map((group) => {
+      const model = group.models.find((item) => item.id === selected[group.id]) ?? group.models[0];
+      if (!model) return null;
+      const gate = gates[model.id];
+      const id = gate?.evaluation_recording_id ?? primaryId(model);
+      const candidateRow = evaluations?.find((row) => row.model_version_id === model.id && row.recording_id === id);
+      const parentRow = evaluations?.find((row) => row.model_version_id === model.parent_id && row.recording_id === id);
+      const a = numberAt(gate?.parent ?? parentRow?.metrics, "false_alarms_per_hour");
+      const b = numberAt(gate?.candidate ?? candidateRow?.metrics, "false_alarms_per_hour");
+      const delta = a !== null && b !== null ? b - a : null;
+      const parent = models.find((item) => item.id === model.parent_id);
+      const related = evaluations?.filter((row) => row.model_version_id === model.id && row.recording_id !== id) ?? [];
 
-  const latestByKindRec = new Map<string, EvaluationInfo>();
-  for (const ev of evaluations ?? []) {
-    const key = `${ev.recording_id}|${ev.model_kind}`;
-    if (!latestByKindRec.has(key)) latestByKindRec.set(key, ev);
-  }
-  const comparisons = Array.from(new Set((evaluations ?? []).map((e) => e.recording_id))).map((rid) => ({
-    recording: rid,
-    baseline: latestByKindRec.get(`${rid}|baseline`),
-    personalized: latestByKindRec.get(`${rid}|personalized`),
-  }));
-  const gateCandidates = models.filter((m) => m.kind === "personalized");
-
-  return (
-    <section className="space-y-4">
-      <Card>
-        <CardTitle hint="Uses only eligible yes/no feedback from recordings earlier than — and from the same subject as — the evaluation recording. Leakage is rejected before training (BL-001).">
-          Train a personalized candidate · evaluate on untouched future data
-        </CardTitle>
-        <div className="flex flex-wrap items-end gap-3">
-          <label htmlFor="ad-baseline" className="bl-label min-w-0 flex-1 basis-56">
-            Baseline model
-            <select id="ad-baseline" value={baselineId} onChange={(e) => setBaselineId(e.target.value)} className="bl-input">
-              {models.filter((m) => m.kind === "baseline").map((m) => (
-                <option key={m.id} value={m.id}>{m.id} ({m.status})</option>
-              ))}
-              {models.filter((m) => m.kind === "baseline").length === 0 && <option value="">no baseline — seed the demo first</option>}
-            </select>
-          </label>
-          <label htmlFor="ad-recording" className="bl-label min-w-0 flex-1 basis-64">
-            Untouched evaluation recording (later than all feedback recordings)
-            <select id="ad-recording" value={evalRecordingId} onChange={(e) => setEvalRecordingId(e.target.value)} className="bl-input">
-              {recordings.map((r) => (
-                <option key={r.id} value={r.id}>{r.id} ({r.is_synthetic ? "synthetic" : r.source}, index {r.chronological_index})</option>
-              ))}
-            </select>
-          </label>
-          <button onClick={train} disabled={busy !== ""} className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">
-            {busy === "train" ? "Training + evaluating…" : "Train candidate & evaluate"}
-          </button>
+      return <article key={group.id} className="evaluation" id={group.id + "-decision"}>
+        <header className="section-head evaluation-title">
+          <div><h2>{group.title}</h2><p>Primary evaluation {id ? <code>{id}</code> : "unavailable"}{group.id === "real" && " · CHB-MIT"}</p></div>
+          {group.models.length > 1 && <label>Personalized version<select aria-label="Personalized version" value={model.id} onChange={(event) => setSelected((previous) => ({ ...previous, [group.id]: event.target.value }))}>
+            {group.models.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+          </select></label>}
+        </header>
+        <div className="evaluation-grid">
+          <section className="gate-lead">
+            <span className={gate ? gate.passed ? "verdict passed" : "verdict refused" : "verdict"}>
+              {gate ? gate.passed ? "Gate passed" : "Gate failed" : gate === null ? "Gate unavailable" : "Checking gate"}
+            </span>
+            {a !== null && b !== null && <div className="delta-display" aria-label={`False alarms per hour, baseline ${a}, candidate ${b}`}>
+              <span>{a}</span><Icon name="arrow" size={31}/><strong className={delta && delta > 0 ? "degraded" : ""}>{b}</strong>
+            </div>}
+            <h3>False alarms per hour</h3>
+            <p>{delta === null ? "Primary comparison unavailable." : delta > 0 ? `The candidate added ${fmt(delta, 1)} false alarms per hour.` :
+              delta === 0 ? "The false-alarm rate held steady." : `The candidate reduced false alarms by ${fmt(-delta, 1)} per hour.`}</p>
+            <details><summary>Decision criteria</summary>
+              <p>The gate requires comparable primary evaluations, eligible partitions, reference events, no drop in event sensitivity and no increase in false alarms.</p>
+              {gate?.reasons.length ? <ul>{gate.reasons.map((reason) => <li key={reason}>{reason.replace(" -> ", " → ")}</li>)}</ul> : null}
+            </details>
+          </section>
+          <section className="comparison" aria-label={group.title + " comparison"}>
+            <div className="model-relation"><div><span>Parent baseline</span><code>{model.parent_id ?? "Unavailable"}</code></div>
+              <Icon name="arrow" size={18}/><div><span>Personalized · {model.status}</span><code>{model.id}</code></div></div>
+            <MetricTable baseline={parentRow?.metrics ?? gate?.parent} candidate={candidateRow?.metrics ?? gate?.candidate}/>
+            <div className="actions evaluation-actions">
+              <button className="button" disabled={!!busy} onClick={() => check(model.id)}>{busy === model.id ? "Checking…" : "Check promotion gate"}</button>
+              {model.status !== "active" && <button className="button primary" disabled={!gate?.passed || !!busy} onClick={() => setConfirm(model)}>Promote candidate</button>}
+              {model.status === "active" && parent && parent.status !== "active" &&
+                <button className="button" disabled={!!busy} onClick={() => setConfirm(parent)}>Roll back to baseline</button>}
+            </div>
+          </section>
         </div>
-        {message && <div className="mt-3 rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">{message}</div>}
-        {error && <div className="mt-3"><ErrorBanner>{error}</ErrorBanner></div>}
-      </Card>
-
-      {gateCandidates.length > 0 && (
-        <Card>
-          <CardTitle hint="Predeclared research criteria (BL-005), judged on each candidate's primary untouched recording vs its parent: partition evidence present/potable kind, identical data, no sensitivity degradation, no added false alarms. Failing candidates stay inspectable — including the real-data chb02 candidate.">
-            Promotion gate
-          </CardTitle>
-          <div className="grid gap-3 md:grid-cols-2">
-            {gateCandidates.map((m) => {
-              const g = gates[m.id];
-              return (
-                <div key={m.id} className={`rounded-xl border px-4 py-3 ${g ? (g.passed ? "border-emerald-400/40 bg-emerald-500/10" : "border-rose-400/40 bg-rose-500/10") : "border-[var(--border)] bg-[var(--surface-2)]"}`}>
-                  <p className="flex flex-wrap items-center gap-2 font-mono text-xs font-semibold break-all">
-                    {m.id}
-                    <Badge kind={m.status === "active" ? "ok" : "warn"}>{m.status}</Badge>
-                  </p>
-                  {!g ? (
-                    <p className="mt-1.5 flex items-center gap-2 text-xs text-slate-400">
-                      <button disabled={busy !== ""} onClick={() => checkGate(m.id)} className="rounded-md border border-[var(--border-strong)] px-2 py-1 hover:bg-white/[0.04]">
-                        {busy === `gate:${m.id}` ? "Checking…" : "Check gate"}
-                      </button>
-                      verdict not loaded yet
-                    </p>
-                  ) : (
-                    <>
-                      <p className={`mt-1.5 text-sm font-bold ${g.passed ? "text-emerald-200" : "text-rose-200"}`}>
-                        Gate {g.passed ? "PASSED" : "FAILED"}
-                        <span className="ml-2 text-xs font-normal text-slate-400">
-                          {g.passed ? "all criteria met on the primary recording — manual promotion allowed" : g.reasons.join("; ")}
-                        </span>
-                      </p>
-                      <button disabled={busy !== ""} onClick={() => checkGate(m.id)} className="mt-2 rounded-md border border-[var(--border-strong)] px-2 py-1 text-xs text-slate-300 hover:bg-white/[0.04]">
-                        {busy === `gate:${m.id}` ? "Checking…" : "Re-check"}
-                      </button>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-      )}
-
-      <Card className="min-w-0">
-        <CardTitle hint="Retraining creates a candidate only — promotion is manual, gated, and reversible (re-promote the archived baseline).">Model versions</CardTitle>
-        {models.length === 0 ? (
-          <EmptyState title="No models yet">Seed the demo from Overview to train the synthetic baseline.</EmptyState>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="text-[11px] uppercase tracking-widest text-slate-500">
-                <tr>
-                  <th className="py-1 pr-3 font-semibold">Model</th><th className="pr-3 font-semibold">Kind</th><th className="pr-3 font-semibold">Status</th>
-                  <th className="pr-3 font-semibold">Parent</th><th className="pr-3 font-semibold">Threshold</th><th className="pr-3 font-semibold">Train subjects</th><th className="font-semibold">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {models.map((m) => (
-                  <tr key={m.id} className="border-t border-[var(--border)]">
-                    <td className="py-2 pr-3 font-mono text-xs">{m.id}</td>
-                    <td className="pr-3">{m.kind}</td>
-                    <td className="pr-3">
-                      <Badge kind={m.status === "active" ? "ok" : m.status === "candidate" ? "warn" : "neutral"}>{m.status}</Badge>
-                    </td>
-                    <td className="pr-3 font-mono text-xs text-slate-400">{m.parent_id ?? "—"}</td>
-                    <td className="pr-3">{fmt(m.threshold, 2)}</td>
-                    <td className="pr-3 text-xs">{Array.isArray(m.training_config.train_subjects) ? (m.training_config.train_subjects as string[]).join(", ") : "n/a"}</td>
-                    <td>
-                      <div className="flex flex-col items-start gap-1">
-                        {m.kind === "personalized" && (
-                          <button disabled={busy !== ""} onClick={() => checkGate(m.id)} className="rounded-md border border-[var(--border-strong)] px-2 py-1 text-xs hover:bg-white/[0.04] disabled:opacity-50">
-                            {busy === `gate:${m.id}` ? "Checking…" : "Check promotion gate"}
-                          </button>
-                        )}
-                        {m.status !== "active" && (
-                          <button disabled={busy !== ""} onClick={() => promote(m.id)} className="rounded-md bg-[var(--surface-3)] px-2 py-1 text-xs hover:bg-white/[0.06] disabled:opacity-50">
-                            {busy === `promote:${m.id}` ? "…" : m.kind === "personalized" ? "Promote (gate applies)" : "Promote / rollback"}
-                          </button>
-                        )}
-                        {gates[m.id] && (
-                          <span className={`text-xs ${gates[m.id].passed ? "text-emerald-300" : "text-rose-300"}`}>
-                            Gate {gates[m.id].passed ? "PASSED" : "FAILED"}: {gates[m.id].reasons.join("; ") || "criteria met on primary recording"}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
-
-      <Card className="min-w-0">
-        <CardTitle hint="Latest baseline vs personalized per recording, computed identically. Deltas are personalized − baseline from the stored metrics.">Untouched-recording evaluations</CardTitle>
-        {evaluations === null ? (
-          <LoadingBlock label="Loading evaluations…" />
-        ) : comparisons.length === 0 ? (
-          <EmptyState title="No evaluations yet">
-            Train a candidate above — metrics will appear here with their exact matching definitions. Nothing is shown until it has actually been computed.
-          </EmptyState>
-        ) : (
-          <div className="space-y-5">
-            {comparisons.map(({ recording, baseline, personalized }) => {
-              const sensDelta = deltaVal(personalized?.metrics.event_sensitivity, baseline?.metrics.event_sensitivity);
-              const faDelta = deltaVal(personalized?.metrics.false_alarms_per_hour, baseline?.metrics.false_alarms_per_hour);
-              return (
-                <div key={recording}>
-                  <p className="mb-1.5 flex flex-wrap items-center gap-2 font-mono text-sm font-semibold">
-                    {recording}
-                    {recording.startsWith("synthetic") ? <Badge kind="synthetic">SYNTHETIC</Badge> : <Badge kind="real">REAL RESEARCH</Badge>}
-                  </p>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead className="text-[11px] uppercase tracking-widest text-slate-500">
-                        <tr>
-                          <th className="py-1 pr-3 font-semibold">Model</th><th className="pr-3 font-semibold">Window sens.</th><th className="pr-3 font-semibold">Window spec.</th>
-                          <th className="pr-3 font-semibold">AUPRC</th><th className="pr-3 font-semibold">Event sens.</th><th className="pr-3 font-semibold">Strict event sens.</th><th className="pr-3 font-semibold">Event prec.</th>
-                          <th className="pr-3 font-semibold">FA/hour</th><th className="pr-3 font-semibold">Pred/ref events</th><th className="font-semibold">Latency med.</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {[baseline, personalized].filter(Boolean).map((ev) => (
-                          <tr key={ev!.id} className="border-t border-[var(--border)]">
-                            <td className="py-2 pr-3">{ev!.model_kind} <span className="font-mono text-xs text-slate-400 break-all">{ev!.model_version_id}</span></td>
-                            <td className="pr-3"><MetricCell v={ev!.metrics.window_sensitivity} /></td>
-                            <td className="pr-3"><MetricCell v={ev!.metrics.window_specificity} /></td>
-                            <td className="pr-3"><MetricCell v={ev!.metrics.auprc} /></td>
-                            <td className="pr-3"><MetricCell v={ev!.metrics.event_sensitivity} /></td>
-                            <td className="pr-3"><MetricCell v={ev!.metrics.strict_event_sensitivity} /></td>
-                            <td className="pr-3"><MetricCell v={ev!.metrics.event_precision} /></td>
-                            <td className="pr-3"><MetricCell v={ev!.metrics.false_alarms_per_hour} /></td>
-                            <td className="pr-3">{String(ev!.metrics.predicted_events ?? "n/a")} / {String(ev!.metrics.reference_events ?? "n/a")}</td>
-                            <td><MetricCell v={ev!.metrics.inference_latency_median_ms} digits={2} /> ms</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {baseline && personalized && (
-                    <p className="mt-1.5 flex flex-wrap gap-2 text-xs">
-                      <span className={`rounded-full px-2 py-0.5 ring-1 ${sensDelta === null ? "text-slate-400 ring-[var(--border)]" : sensDelta < 0 ? "text-rose-200 ring-rose-400/40 bg-rose-500/10" : sensDelta > 0 ? "text-emerald-200 ring-emerald-400/40 bg-emerald-500/10" : "text-slate-300 ring-[var(--border)]"}`}>
-                        Δ event sensitivity {sensDelta === null ? "n/a" : `${sensDelta >= 0 ? "+" : ""}${sensDelta.toFixed(3)}`}
-                      </span>
-                      <span className={`rounded-full px-2 py-0.5 ring-1 ${faDelta === null ? "text-slate-400 ring-[var(--border)]" : faDelta > 0 ? "text-rose-200 ring-rose-400/40 bg-rose-500/10" : faDelta < 0 ? "text-emerald-200 ring-emerald-400/40 bg-emerald-500/10" : "text-slate-300 ring-[var(--border)]"}`}>
-                        Δ false alarms/h {faDelta === null ? "n/a" : `${faDelta >= 0 ? "+" : ""}${faDelta.toFixed(2)}`}
-                      </span>
-                      <span className="text-slate-500">deltas computed from stored metrics above; unfavourable deltas are shown, not hidden</span>
-                    </p>
-                  )}
-                  <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                    Partition: {evaluations.find((e) => e.recording_id === recording)?.partition ?? ""}
-                    {" · "}scores uncalibrated; specificity is window-level. Strict = zero-tolerance overlap.
-                    {" · "}Latency column is per-window inference time, not notification latency.
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Card>
+        <details className="evaluation-detail"><summary>Evaluation provenance{related.length > 0 && " and secondary results"}</summary>
+          <dl className="definitions">
+            <dt>Recording</dt><dd><code>{id ?? "Unavailable"}</code></dd>
+            <dt>Partition</dt><dd>{candidateRow?.partition.replaceAll("_", " ") ?? "Unavailable"}</dd>
+            <dt>Reference events</dt><dd>{candidateRow?.metrics.reference_events ?? "Unavailable"}</dd>
+            <dt>Evaluated hours</dt><dd>{fmt(candidateRow?.metrics.evaluated_hours, 3)}</dd>
+          </dl>
+          <p>{group.id === "real" ? "Research dataset. Inspect the version’s feedback provenance below." : "Synthetic results exercise the research workflow and model gate."}</p>
+          {related.map((row) => <div key={row.id}><h3>Secondary recording <code>{row.recording_id}</code></h3>
+            <MetricTable baseline={evaluations?.find((item) => item.recording_id === row.recording_id && item.model_version_id === model.parent_id)?.metrics} candidate={row.metrics}/></div>)}
+        </details>
+      </article>;
+    })}
+    <section className="adaptive-tools">
+      <div><h2>Train a candidate</h2><p>Compare an adapted model with its parent on the same untouched recording. The server checks partition eligibility before training.</p></div>
+      <div className="toolbar training-selects">
+        <label>Baseline model<select id="ad-baseline" value={baseline?.id ?? ""} disabled={!!busy} onChange={(event) => setBaselineId(event.target.value)}>
+          {!baselines.length && <option value="">No baseline available</option>}{baselines.map((item) => <option key={item.id}>{item.id}</option>)}
+        </select></label>
+        <label>Evaluation recording<select id="ad-recording" value={evaluation?.id ?? ""} disabled={!!busy} onChange={(event) => setEvalId(event.target.value)}>
+          {!available.length && <option value="">No recording available</option>}{available.map((item) => <option key={item.id}>{item.id}</option>)}
+        </select></label>
+        <button className="button primary" disabled={!baseline || !evaluation || !!busy} onClick={train}>{busy === "train" ? "Training and evaluating…" : "Train and evaluate"}</button>
+      </div>
     </section>
-  );
+    <details className="evaluation-detail"><summary>Model version history ({models.length})</summary>
+      <ul className="line-list version-list">{models.map((model) => <li key={model.id}><div><code>{model.id}</code><small>{model.kind} · {model.status} · threshold {fmt(model.threshold, 2)}</small>
+        <details><summary>Training provenance</summary><pre>{JSON.stringify(model.training_config, null, 2)}</pre></details></div>
+        {model.kind === "baseline" && model.status !== "active" && <button className="button" disabled={!!busy} onClick={() => setConfirm(model)}>Activate baseline</button>}
+      </li>)}</ul>
+    </details>
+    <details className="evaluation-detail"><summary>All recorded evaluations ({evaluations?.length ?? 0})</summary>
+      {evaluations?.map((row) => <details key={row.id}><summary><code>{row.recording_id}</code> · <code>{row.model_version_id}</code></summary>
+        <p>{row.partition.replaceAll("_", " ")}</p><pre>{JSON.stringify(row.metrics, null, 2)}</pre></details>)}
+    </details>
+  </section>;
 }

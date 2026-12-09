@@ -22,3 +22,5 @@ frontend/next-env.d.ts
 *.egg-info/
 backend/brainloop.egg-info/
 artifacts/brainloop-v*.zip
+.eclipse-run/
+frontend/*.tsbuildinfo

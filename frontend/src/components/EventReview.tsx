@@ -1,259 +1,200 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { api, fmt, fmtTime, type EventInfo, type ModelInfo, type RecordingInfo } from "@/lib/api";
-import { MiniWaveform, Sparkline } from "./charts";
-import { Badge, Card, CardTitle, EmptyState, ErrorBanner, LoadingBlock, feedbackBadge } from "./ui";
+import { useEffect, useId, useState } from "react";
+import { api, fmt, type EventInfo, type ModelInfo, type RecordingInfo } from "@/lib/api";
+import { Instrument, seconds, useRawSignal } from "./charts";
+import { dateLabel, Empty, Notice, PageHead } from "./ui";
+import Icon from "./icons";
 
-type Wave = { channels: string[]; samples: number[][] };
+const reviewLabels: Record<string, string> = {
+  unreviewed: "Awaiting review", patient_reviewed: "Patient reviewed", clinician_reviewed: "Clinician reviewed",
+};
+const sourceLabels: Record<string, string> = {
+  patient: "Patient", clinician: "Clinician", demonstration_patient: "Demonstration patient", simulated_annotation: "Simulated annotation",
+};
+const feedback = [
+  { value: "yes", patient: "Yes", clinician: "Label yes" },
+  { value: "no", patient: "No", clinician: "Label no" },
+  { value: "uncertain", patient: "Unsure", clinician: "Label uncertain" },
+] as const;
 
-function EventDetail({ ev, threshold, onChanged }: { ev: EventInfo; threshold: number; onChanged: () => void }) {
-  const [wave, setWave] = useState<Wave | null>(null);
-  const [busy, setBusy] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    const start = Math.max(0, ev.start_time - 5);
-    const end = ev.end_time + 5;
-    api.waveform(ev.recording_id, start, end, 400)
-      .then((w) => { if (alive) setWave(w); })
-      .catch(() => { if (alive) setWave(null); });
-    return () => { alive = false; };
-  }, [ev.id, ev.recording_id, ev.start_time, ev.end_time]);
-
-  const annotate = async (label: string, source: string) => {
-    setBusy(`${source}:${label}`);
-    setError(null);
-    try {
-      await api.annotate(ev.id, label, source);
-      onChanged();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy("");
-    }
-  };
-
-  const basis = ev.contributing_channels?.[0]?.attribution_basis;
-
-  return (
-    <article className="min-w-0">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-mono text-sm font-semibold">
-          {ev.recording_id} · {fmtTime(ev.start_time)}–{fmtTime(ev.end_time)} ({fmt(ev.duration, 0)}s)
-        </h3>
-        {ev.is_synthetic ? <Badge kind="synthetic">SYNTHETIC</Badge> : <Badge kind="real">REAL RESEARCH</Badge>}
-        {feedbackBadge(ev.latest_feedback)}
-        <span className="text-xs text-slate-400">
-          model {ev.model_version_id} · detected at {fmtTime(ev.detection_time)} · peak {fmt(ev.peak_model_score, 2)} · mean {fmt(ev.mean_model_score, 2)}
-        </span>
-      </div>
-
-      <div className="mt-4 grid gap-4 xl:grid-cols-2">
-        <div className="min-w-0">
-          <p className="mb-1.5 text-xs font-semibold uppercase tracking-widest text-slate-500">EEG segment ±5 s (raw stored µV, first 4 channels)</p>
-          {wave ? <MiniWaveform channels={wave.channels} samples={wave.samples} /> : <LoadingBlock label="Loading waveform segment…" />}
-        </div>
-        <div className="min-w-0 text-sm">
-          <p className="mb-1.5 text-xs font-semibold uppercase tracking-widest text-slate-500">Model score trace (dashed = threshold {fmt(threshold, 2)})</p>
-          <Sparkline values={ev.score_trace} threshold={threshold} />
-          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
-            <dt className="text-slate-500">Top channels</dt>
-            <dd className="break-words text-slate-300">
-              {ev.contributing_channels?.length
-                ? ev.contributing_channels.map((c) => `${c.channel} ${c.relative_attribution == null ? "" : fmt(c.relative_attribution, 2)}`).join(", ")
-                : "n/a (no attribution available for this model)"}
-            </dd>
-            <dt className="text-slate-500">Attribution basis</dt>
-            <dd className="break-words text-slate-300">
-              {basis === "global_feature_importance"
-                ? "Global random-forest importance — describes the model overall, not this detection. Never localization."
-                : basis === "local_window_coefficient_contribution"
-                  ? "Local single-window logistic contribution. Never clinical localization."
-                  : "Not available for this model."}
-            </dd>
-            <dt className="text-slate-500">Signal quality</dt>
-            <dd className="text-slate-300">
-              {ev.quality?.status ?? "unknown"}
-              {ev.quality?.flagged_channels?.length ? ` · flagged channels ${ev.quality.flagged_channels.join(", ")}` : ""}
-              <span className="text-slate-500"> — warnings for inspection, not diagnoses</span>
-            </dd>
-          </dl>
-          {ev.annotations.length > 0 && (
-            <div className="mt-3">
-              <p className="mb-1.5 text-xs font-semibold uppercase tracking-widest text-slate-500">Annotation history (latest clinician label is authoritative)</p>
-              <ul className="space-y-1 text-xs text-slate-300">
-                {ev.annotations.map((a) => (
-                  <li key={a.id} className="rounded-lg bg-[var(--surface-2)] px-2.5 py-1.5 ring-1 ring-[var(--border)]">
-                    <b>{a.label}</b> by {a.source} · weight {fmt(a.weak_label_weight, 2)} ·{" "}
-                    {a.eligible_for_training ? "eligible for training" : "excluded (uncertain)"} · {a.feedback_at}
-                    {a.notes ? ` · ${a.notes}` : ""}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {error && <div className="mt-3"><ErrorBanner>{error}</ErrorBanner></div>}
-
-      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-[var(--border)] pt-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold uppercase tracking-widest text-cyan-300">Patient</span>
-          {(["yes", "no", "uncertain"] as const).map((label) => (
-            <button key={label} disabled={busy !== ""} onClick={() => annotate(label, "patient")}
-              className="rounded-lg bg-cyan-600/80 px-3 py-1.5 text-sm font-medium hover:bg-cyan-500 disabled:opacity-50">
-              {busy === `patient:${label}` ? "…" : label === "yes" ? "Yes — that seems right" : label === "no" ? "No" : "Unsure"}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold uppercase tracking-widest text-emerald-300">Clinician review</span>
-          {(["yes", "no", "uncertain"] as const).map((label) => (
-            <button key={label} disabled={busy !== ""} onClick={() => annotate(label, "clinician")}
-              className="rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-medium hover:bg-emerald-600 disabled:opacity-50">
-              {busy === `clinician:${label}` ? "…" : label}
-            </button>
-          ))}
-        </div>
-      </div>
-      <p className="mt-2 text-xs leading-relaxed text-slate-500">
-        Yes/no become weak training labels (patient/demo/simulated 0.35, clinician 1.0 and authoritative on
-        conflict); uncertain or unanswered events are excluded. A subjective “no” is not proof no seizure occurred.
-      </p>
-    </article>
-  );
+function timecode(seconds: number) {
+  const ticks = Math.round(seconds * 10);
+  const minutes = Math.floor(ticks / 600);
+  const rest = String(Math.floor(ticks / 10) % 60).padStart(2, "0");
+  return `${String(minutes).padStart(2, "0")}:${rest}.${ticks % 10}`;
 }
 
-export default function EventReview({ recordings, models, refreshKey, onChanged }: {
-  recordings: RecordingInfo[];
-  models: ModelInfo[];
-  refreshKey: number;
-  onChanged: () => void;
+function EventScore({ values, threshold }: { values: number[]; threshold?: number }) {
+  const title = useId();
+  const points = values.map((value, index) => `${1 + index / Math.max(1, values.length - 1) * 498},${70 - value * 62}`).join(" ");
+  return <div className="event-score">
+    <div className="section-head"><h3>Classifier score</h3><span>{values.length} retained windows</span></div>
+    {values.length > 0 ? <div className="event-score-plot">
+      <div aria-hidden="true"><span>1.0</span><span>0.5</span><span>0.0</span></div>
+      <svg role="img" aria-labelledby={title} viewBox="0 0 500 80" preserveAspectRatio="none">
+        <title id={title}>Classifier score from zero to one by retained window order</title>
+        <path d="M0 8h500M0 39h500M0 70h500" stroke="#d4d4d8" fill="none"/>
+        {threshold !== undefined && <line x1="0" x2="500" y1={70 - threshold * 62} y2={70 - threshold * 62}
+          stroke="#a05d14" strokeDasharray="5 4" vectorEffect="non-scaling-stroke"/>}
+        <polyline points={points} fill="none" stroke="#27272a" strokeWidth="1.5" vectorEffect="non-scaling-stroke"/>
+        {values.length === 1 && <circle cx="2" cy={70 - values[0] * 62} r="2" fill="#27272a"/>}
+      </svg>
+    </div> : <p>No score trace stored.</p>}
+    <p>Window order · uncalibrated score{threshold !== undefined && ` · dashed threshold ${fmt(threshold, 2)}`}</p>
+  </div>;
+}
+
+function EventDetail({ event, recording, model, onChanged }: {
+  event: EventInfo; recording?: RecordingInfo; model?: ModelInfo; onChanged: () => void;
 }) {
-  const [events, setEvents] = useState<EventInfo[] | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [recordingFilter, setRecordingFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [demoBusy, setDemoBusy] = useState(false);
-  const [demoMsg, setDemoMsg] = useState<string | null>(null);
+  const [position, setPosition] = useState(Math.max(0, event.start_time - 4));
+  const [retry, setRetry] = useState(0);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const upper = Math.min(recording?.duration ?? event.end_time + 4, event.end_time + 4);
+  const end = Math.min(upper, position + 16);
+  const wave = useRawSignal(event.recording_id, position, end, recording?.sfreq ?? 0, retry);
+  const annotations = event.annotations;
+  const channels = event.contributing_channels;
+  const attribution = channels[0]?.attribution_basis;
+  const attrDescription = attribution?.includes("global") ? "Global model feature importance. These values apply across the model." :
+    attribution?.includes("local") ? "Single-window logistic coefficient contributions." :
+    "Model attribution basis unavailable.";
 
-  const load = useCallback(async () => {
+  const annotate = async (label: string, source: string) => {
+    setBusy(source + label);
+    setError("");
+    setMessage("");
     try {
-      const evs = await api.events(recordingFilter || undefined, statusFilter || undefined);
-      setEvents(evs);
-      setError(null);
-      setSelectedId((prev) => (prev && evs.some((e) => e.id === prev) ? prev : evs[0]?.id ?? null));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      setEvents([]);
-    }
-  }, [recordingFilter, statusFilter]);
-
-  useEffect(() => { load(); }, [load, refreshKey]);
-
-  const thresholdFor = (modelId: string) => models.find((m) => m.id === modelId)?.threshold ?? 0.55;
-  const selected = events?.find((e) => e.id === selectedId) ?? events?.[0] ?? null;
-
-  const applyDemoFeedback = async () => {
-    setDemoBusy(true);
-    setDemoMsg(null);
-    try {
-      const r = await api.demoFeedback();
-      setDemoMsg(`Applied demonstration feedback to ${r.count} unreviewed synthetic event(s) (source: demonstration_patient, weight 0.35). This simulates patient responses for the guided demo — it is not real patient data.`);
+      await api.annotate(event.id, label, source);
+      setMessage(`${sourceLabels[source]} annotation saved.`);
       onChanged();
-      await load();
-    } catch (e) {
-      setDemoMsg(`Error: ${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setDemoBusy(false);
-    }
+    } catch (failure) { setError(String(failure)); }
+    finally { setBusy(""); }
   };
 
-  return (
-    <section className="space-y-4">
-      <Card>
-        <div className="flex flex-wrap items-end gap-3">
-          <label htmlFor="ev-recording" className="bl-label min-w-0 flex-1 basis-52">
-            Recording
-            <select id="ev-recording" value={recordingFilter} onChange={(e) => setRecordingFilter(e.target.value)} className="bl-input">
-              <option value="">all recordings</option>
-              {recordings.map((r) => <option key={r.id} value={r.id}>{r.id}</option>)}
-            </select>
-          </label>
-          <label htmlFor="ev-status" className="bl-label min-w-0 flex-1 basis-52">
-            Review status
-            <select id="ev-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="bl-input">
-              <option value="">all</option>
-              <option value="unreviewed">unreviewed</option>
-              <option value="patient_reviewed">patient reviewed</option>
-              <option value="clinician_reviewed">clinician reviewed</option>
-            </select>
-          </label>
-          <span className="pb-2 text-sm text-slate-400">
-            {events === null ? "loading…" : `${events.length} event(s)`}
-            {events ? ` · ${events.filter((e) => !e.latest_feedback).length} unreviewed in this filter` : ""}
-          </span>
-          <button onClick={applyDemoFeedback} disabled={demoBusy} className="ml-auto rounded-lg bg-violet-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">
-            {demoBusy ? "Applying…" : "Guided demo: simulate patient feedback"}
-          </button>
-        </div>
-      </Card>
-
-      {demoMsg && <div className="rounded-xl border border-violet-400/30 bg-violet-500/10 px-4 py-3 text-sm text-violet-100">{demoMsg}</div>}
-      {error && <ErrorBanner>{error}</ErrorBanner>}
-
-      {events === null ? (
-        <LoadingBlock label="Loading candidate events…" />
-      ) : events.length === 0 ? (
-        <EmptyState title="No candidate events match">
-          Run a replay in Monitoring (or seed the demo), then adjust the filters above. Candidate events from synthetic and real recordings are listed here with their provenance.
-        </EmptyState>
-      ) : (
-        <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
-          <Card className="min-w-0 p-2">
-            <p className="px-2 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-widest text-slate-500">Select an event to inspect</p>
-            <ul className="flex gap-2 overflow-x-auto pb-1 lg:max-h-[640px] lg:flex-col lg:overflow-y-auto lg:overflow-x-hidden" role="listbox" aria-label="Candidate events">
-              {events.map((ev) => {
-                const active = selected?.id === ev.id;
-                return (
-                  <li key={ev.id} className="shrink-0 lg:shrink">
-                    <button
-                      role="option"
-                      aria-selected={active}
-                      onClick={() => setSelectedId(ev.id)}
-                      className={`w-64 rounded-xl px-3 py-2.5 text-left ring-1 transition-colors lg:w-full ${
-                        active ? "bg-cyan-500/12 ring-cyan-400/40" : "bg-[var(--surface-2)] ring-[var(--border)] hover:ring-[var(--border-strong)]"
-                      }`}
-                    >
-                      <span className="flex items-center gap-2">
-                        <span className={`h-2 w-2 rounded-full ${ev.latest_feedback === "yes" ? "bg-emerald-400" : ev.latest_feedback === "no" ? "bg-rose-400" : ev.latest_feedback === "uncertain" ? "bg-amber-400" : "bg-slate-500"}`} aria-hidden />
-                        <span className="font-mono text-xs font-semibold">{fmtTime(ev.start_time)}–{fmtTime(ev.end_time)}</span>
-                        {ev.is_synthetic ? <Badge kind="synthetic">SYN</Badge> : <Badge kind="real">REAL</Badge>}
-                      </span>
-                      <span className="mt-1 block truncate font-mono text-[11px] text-slate-400">{ev.recording_id}</span>
-                      <span className="mt-0.5 block text-[11px] text-slate-500">
-                        peak {fmt(ev.peak_model_score, 2)} · {ev.latest_feedback ?? "unreviewed"} · {ev.model_version_id}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </Card>
-
-          <Card className="min-w-0">
-            {selected ? (
-              <EventDetail ev={selected} threshold={thresholdFor(selected.model_version_id)} onChanged={() => { onChanged(); load(); }} />
-            ) : (
-              <EmptyState title="Select an event">Choose a candidate event from the list to inspect its waveform and record feedback.</EmptyState>
-            )}
-          </Card>
-        </div>
-      )}
+  return <article className="event-detail">
+    <div className="evidence-head">
+      <div><p className="eyebrow">{event.is_synthetic ? "Synthetic recording" : "Real research recording"}</p>
+        <h2>{timecode(event.start_time)} <span>–</span> {timecode(event.end_time)}</h2>
+        <p><code>{event.recording_id}</code> <span>·</span> {fmt(event.duration, 1)} s interval</p>
+      </div>
+      <strong className="review-state">{reviewLabels[event.review_status] ?? event.review_status}</strong>
+    </div>
+    {wave?.error && <Notice error>Could not load the waveform. <button className="text-button" onClick={() => setRetry(retry + 1)}>Retry waveform</button></Notice>}
+    <Instrument block={wave?.block} channels={recording?.channels} start={position} end={end} intervals={[event]} compact
+      title={wave?.block ? "Stored EEG · raw samples" : wave?.error ? "Waveform unavailable" : "Loading recorded EEG"}/>
+    <div className="window-tools">
+      <button className="button" disabled={position <= Math.max(0, event.start_time - 4)}
+        onClick={() => setPosition(Math.max(event.start_time - 4, 0, position - 12))}>Earlier signal</button>
+      <button className="button" disabled={end >= upper} onClick={() => setPosition(position + 12)}>Later signal</button>
+      <span>Peak score <strong>{fmt(event.peak_model_score, 3)}</strong></span>
+    </div>
+    <EventScore values={event.score_trace} threshold={model?.threshold}/>
+    <details className="evidence-methods"><summary>Model, attribution and timing</summary>
+      <dl className="definitions">
+        <dt>Recording provenance</dt><dd>{recording ? `${recording.source} · ${recording.partition} · ${recording.sfreq} Hz` : "Unavailable"}</dd>
+        <dt>Model version</dt><dd><code>{event.model_version_id}</code></dd>
+        <dt>First above threshold</dt><dd>{seconds(event.detection_time)} into the recording</dd>
+        <dt>Signal quality</dt><dd>{event.quality.status ?? "Unavailable"}{event.quality.flagged_channels?.length ? ` · ${event.quality.flagged_channels.length} flagged channels` : ""}</dd>
+        <dt>Attribution</dt><dd>{channels.length ? attrDescription : "No channel attribution stored."}
+          {channels.length > 0 && <><p>Use these values to inspect the model. They cannot locate a seizure.</p><ul className="line-list">{channels.map((channel) => <li key={channel.channel}>
+            <code>{channel.channel}</code><span>{fmt(channel.relative_attribution, 3)}</span></li>)}</ul></>}
+        </dd>
+      </dl>
+      <p>The stored trace preserves score order. Timing between retained windows may include gaps.</p>
+    </details>
+    <section className="annotations">
+      <header className="section-head"><h3>Annotate this event</h3><span>{event.latest_feedback ? `Current label: ${event.latest_feedback}` : "No label yet"}</span></header>
+      {error && <Notice error>{error}</Notice>}
+      {message && <Notice>{message}</Notice>}
+      <div className="annotation-roles">{(["patient", "clinician"] as const).map((source) => <fieldset key={source}>
+        <legend>{source === "patient" ? "Patient feedback" : "Clinician review"}</legend>
+        <p>{source === "patient" ? "Does this interval match what you experienced?" : "Record a review label from the evidence."}</p>
+        <div className="actions">{feedback.map((item) => <button className="button" aria-label={`${sourceLabels[source]}: ${item[source]}`}
+          disabled={!!busy} key={item.value} onClick={() => annotate(item.value, source)}>
+          {busy === source + item.value ? "Saving…" : item[source]}</button>)}</div>
+      </fieldset>)}</div>
+      <details open={annotations.length > 0}><summary>Annotation history ({annotations.length})</summary>
+        {!annotations.length && <p>No annotations recorded.</p>}
+        <ul className="line-list">{annotations.map((item) => <li key={item.id}>
+          <div><b>{sourceLabels[item.source] ?? item.source}</b> · {item.label}
+            <small>{item.eligible_for_training ? `Eligible · weight ${fmt(item.weak_label_weight, 2)}` : "Excluded from training"}{item.notes && ` · ${item.notes}`}</small>
+          </div><time dateTime={item.feedback_at}>{dateLabel(item.feedback_at)}</time>
+        </li>)}</ul>
+        <p>Clinician review takes precedence on disagreement. Patient responses are subjective. Unsure labels are excluded from training.</p>
+      </details>
     </section>
-  );
+  </article>;
+}
+
+export default function EventReview({ recordings, models, revision, onChanged }: {
+  recordings: RecordingInfo[]; models: ModelInfo[]; revision: number; onChanged: () => void;
+}) {
+  const [recordingId, setRecordingId] = useState("");
+  const [status, setStatus] = useState("");
+  const [selectedId, setSelectedId] = useState("");
+  const [data, setData] = useState<{ key: string; events: EventInfo[] }>();
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [demoBusy, setDemoBusy] = useState(false);
+  const key = recordingId + "/" + status;
+  const events = data?.key === key ? data.events : undefined;
+  const selected = events?.find((event) => event.id === selectedId) ?? events?.[0];
+
+  useEffect(() => {
+    let current = true;
+    api.events(recordingId || undefined, status || undefined).then((rows) => {
+      if (current) { setData({ key, events: rows }); setError(""); }
+    }).catch((failure) => { if (current) setError(String(failure)); });
+    return () => { current = false; };
+  }, [recordingId, status, key, revision]);
+
+  const demo = async () => {
+    setError("");
+    setNotice("");
+    setDemoBusy(true);
+    try {
+      const result = await api.demoFeedback();
+      setNotice(`Demonstration feedback applied to ${result.count} synthetic events.`);
+      onChanged();
+    } catch (failure) { setError(String(failure)); }
+    finally { setDemoBusy(false); }
+  };
+
+  return <section>
+    <PageHead title="Event review" description="Inspect candidate intervals and record patient feedback or clinician review."/>
+    <details className="filter-disclosure"><summary>Filter candidates</summary><div className="toolbar review-filters">
+      <label>Recording<select value={recordingId} onChange={(change) => setRecordingId(change.target.value)}>
+        <option value="">All recordings</option>
+        {recordings.map((item) => <option value={item.id} key={item.id}>{item.id}</option>)}
+      </select></label>
+      <label>Review status<select value={status} onChange={(change) => setStatus(change.target.value)}>
+        <option value="">All review statuses</option>
+        {Object.entries(reviewLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+      <button className="button" disabled={demoBusy || !recordings.some((item) => item.id === "synthetic_demo_adaptation")}
+        onClick={demo}>{demoBusy ? "Applying feedback…" : "Simulate demo feedback"}</button>
+    </div></details>
+    {error && <Notice error>{error} <button className="text-button" onClick={onChanged}>Retry</button></Notice>}
+    {notice && <Notice>{notice}</Notice>}
+    {!events && !error && <Notice>Loading the event register…</Notice>}
+    {events?.length === 0 && <Empty title="No matching events">Change the filters or replay a recording to find candidate intervals.</Empty>}
+    {events && selected && <div className="review-grid">
+      <aside className="event-index" aria-label="Candidate events">
+        <h2>{events.length} candidate {events.length === 1 ? "event" : "events"}</h2>
+        <label className="mobile-event-picker"><span>Inspect event</span><select value={selected.id} onChange={(change) => setSelectedId(change.target.value)}>
+          {events.map((event) => <option key={event.id} value={event.id}>{timecode(event.start_time)} – {timecode(event.end_time)} · {reviewLabels[event.review_status]}</option>)}
+        </select></label>
+        <ol>{events.map((event) => <li key={event.id}><button type="button" aria-pressed={event.id === selected.id} onClick={() => setSelectedId(event.id)}>
+          <strong>{timecode(event.start_time)} – {timecode(event.end_time)} <Icon name="arrow" size={15}/></strong>
+          <code>{event.recording_id}</code><span>{reviewLabels[event.review_status] ?? event.review_status}</span>
+        </button></li>)}</ol>
+      </aside>
+      <EventDetail event={selected} key={selected.id} model={models.find((item) => item.id === selected.model_version_id)}
+        recording={recordings.find((item) => item.id === selected.recording_id)} onChanged={onChanged}/>
+    </div>}
+  </section>;
 }

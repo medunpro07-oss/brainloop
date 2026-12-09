@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { api, fmt } from "@/lib/api";
 
 export type ReplayFrame = {
   type: "frame";
@@ -14,198 +15,239 @@ export type ReplayFrame = {
   waveform: { channels: string[]; sfreq: number; samples: number[][] };
 };
 
-const COLORS = ["#38e1ff", "#2dd4bf", "#fbbf24", "#f472b6", "#818cf8", "#fb923c", "#4ade80", "#f87171"];
+export type Interval = { start_time: number; end_time: number };
+export type Trace = { time: number; value: number };
+export type SignalBlock = { channels: string[]; samples: number[][]; times: number[] };
 
-/** Stacked multi-channel waveform from the latest replay frames (canvas). */
-export function WaveformCanvas({ frames, height = 260 }: { frames: ReplayFrame[]; height?: number }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const W = canvas.width;
-    const H = canvas.height;
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = "#0c1420";
-    ctx.fillRect(0, 0, W, H);
-    if (frames.length === 0) {
-      ctx.fillStyle = "#64748b";
-      ctx.font = "14px sans-serif";
-      ctx.fillText("No frames yet — press Play to stream an offline replay.", 16, 28);
-      return;
-    }
-    const channels = frames[frames.length - 1].waveform.channels;
-    const laneH = H / Math.max(channels.length, 1);
-    // Flatten last ~24 windows into one polyline per channel.
-    const recent = frames.slice(-24);
-    const pointsPerWindow = recent[0]?.waveform.samples[0]?.length ?? 0;
-    const total = recent.length * pointsPerWindow;
-    if (total === 0) return;
-    // Candidate-event highlighting: shade windows whose score is at/above
-    // threshold (the same runs the tracker turns into candidate events).
-    recent.forEach((f, i) => {
-      if (!f.above_threshold) return;
-      const x0 = (i * pointsPerWindow / total) * W;
-      const x1 = ((i + 1) * pointsPerWindow / total) * W;
-      ctx.fillStyle = "rgba(248, 113, 113, 0.10)";
-      ctx.fillRect(x0, 0, Math.max(x1 - x0, 1), H);
-    });
-    channels.forEach((name, ch) => {
-      const mid = ch * laneH + laneH / 2;
-      // lane separator + label
-      ctx.strokeStyle = "#1e293b";
-      ctx.beginPath();
-      ctx.moveTo(0, ch * laneH);
-      ctx.lineTo(W, ch * laneH);
-      ctx.stroke();
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = "11px sans-serif";
-      const labelW = ctx.measureText(name).width + 12;
-      ctx.fillStyle = "rgba(8, 15, 26, 0.82)";
-      ctx.beginPath();
-      ctx.roundRect(4, ch * laneH + 3, labelW, 16, 4);
-      ctx.fill();
-      ctx.fillStyle = "#cbd5e1";
-      ctx.fillText(name, 10, ch * laneH + 15);
-
-      const series: number[] = [];
-      for (const f of recent) {
-        const row = f.waveform.samples[ch] ?? [];
-        series.push(...row);
-      }
-      const maxAbs = Math.max(1, ...series.map((v) => Math.abs(v)));
-      const amp = (laneH / 2) * 0.82;
-      ctx.strokeStyle = COLORS[ch % COLORS.length];
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      series.forEach((v, i) => {
-        const x = (i / Math.max(total - 1, 1)) * W;
-        const y = mid - (v / maxAbs) * amp;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
-    });
-  }, [frames]);
-
-  return <canvas ref={ref} width={960} height={height} className="w-full rounded-lg border border-slate-700" />;
+export function seconds(value: number, digits = 1) {
+  const minutes = Math.floor(value / 60);
+  const rest = value % 60;
+  return minutes ? `${minutes}:${rest.toFixed(digits).padStart(digits ? digits + 3 : 2, "0")}` : `${rest.toFixed(digits)} s`;
 }
 
-/** Score history with threshold line (canvas). */
-export function ScoreChart({ frames }: { frames: ReplayFrame[] }) {
-  const ref = useRef<HTMLCanvasElement>(null);
+export function useRawSignal(recording: string, start: number, end: number, sampleRate: number, retry = 0) {
+  const [data, setData] = useState<{ key: string; block?: SignalBlock; error?: string }>();
+  const key = `${recording}/${start}/${end}/${sampleRate}/${retry}`;
   useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
+    if (!recording || end <= start || !sampleRate) return;
+    let current = true;
+    const count = Math.ceil((end - start) * sampleRate / 4000);
+    const windows = Array.from({ length: count }, (_, index) => [
+      start + (end - start) * index / count,
+      start + (end - start) * (index + 1) / count,
+    ]);
+    Promise.all(windows.map(([from, to]) => api.waveform(recording, from, to, 5000))).then((parts) => {
+      if (!current) return;
+      const samples = parts[0].channels.map((_, index) => parts.flatMap((part) => part.samples[index]));
+      const times = parts.flatMap((part) => part.samples[0].map((_, index) =>
+        (Math.floor(part.start_time * part.sfreq) + index) / part.sfreq));
+      setData({ key, block: { channels: parts[0].channels, samples, times } });
+    }).catch((error) => { if (current) setData({ key, error: String(error) }); });
+    return () => { current = false; };
+  }, [recording, start, end, sampleRate, key]);
+  return data?.key === key ? data : undefined;
+}
+
+export function replaySignal(frames: ReplayFrame[]): SignalBlock | undefined {
+  if (!frames.length) return undefined;
+  const channels = frames[0].waveform.channels;
+  const samples: number[][] = channels.map(() => []);
+  const times: number[] = [];
+  let lastEnd = -Infinity;
+  for (const frame of frames) {
+    const { samples: rows, sfreq } = frame.waveform;
+    const span = Math.round((frame.end_time - frame.start_time) * sfreq) - 1;
+    rows[0]?.forEach((_, index, row) => {
+      const time = frame.start_time + Math.round(index * span / Math.max(1, row.length - 1)) / sfreq;
+      if (time < lastEnd) return;
+      times.push(time);
+      rows.forEach((values, channel) => samples[channel].push(values[index]));
+    });
+    lastEnd = frame.end_time;
+  }
+  return { channels, samples, times };
+}
+
+function setup(canvas: HTMLCanvasElement, width: number, height: number) {
+  if (!width || !height) return;
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  context.scale(ratio, ratio);
+  return context;
+}
+
+function line(ctx: CanvasRenderingContext2D, x: number, y: number, toX: number, toY: number) {
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(toX, toY);
+  ctx.stroke();
+}
+
+export function Instrument({ block, start, end, scores = [], threshold, intervals = [], title, channels = [], high = [], compact = false, scorePending }: {
+  block?: SignalBlock; start: number; end: number; scores?: Trace[]; threshold?: number;
+  intervals?: Interval[]; high?: Interval[]; title: string; channels?: string[]; compact?: boolean; scorePending?: string;
+}) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const wave = useRef<HTMLCanvasElement>(null);
+  const score = useRef<HTMLCanvasElement>(null);
+  const [width, setWidth] = useState(0);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const labels = block?.channels ?? channels;
+  const lane = labels.length > 8 || compact || width < 480 ? 30 : 35;
+  const height = Math.max(1, labels.length) * lane;
+  const showScores = scores.length > 0 || threshold !== undefined;
+  const extent = Math.max(0.001, end - start);
+  const count = width >= 900 ? 8 : width >= 245 ? 4 : 2;
+  const domain = Array.from({ length: count + 1 }, (_, i) => start + i * extent / count);
+  let peak = 0;
+  for (const row of block?.samples ?? []) for (const value of row) peak = Math.max(peak, Math.abs(value));
+  const gain = Math.max(25, Math.ceil(peak / 25) * 25);
+
+  useEffect(() => {
+    if (!wrap.current) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(wrap.current);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!wave.current) return;
+    const ctx = setup(wave.current, width, height);
     if (!ctx) return;
-    const W = canvas.width;
-    const H = canvas.height;
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = "#0c1420";
-    ctx.fillRect(0, 0, W, H);
-    const threshold = frames[frames.length - 1]?.threshold ?? 0.55;
-    const yFor = (s: number) => H - 8 - s * (H - 24);
-    // gridlines at 0.25/0.5/0.75/1.0
-    ctx.strokeStyle = "#1e293b";
-    ctx.fillStyle = "#64748b";
-    ctx.font = "10px sans-serif";
-    for (const g of [0.25, 0.5, 0.75, 1.0]) {
-      ctx.beginPath();
-      ctx.moveTo(28, yFor(g));
-      ctx.lineTo(W, yFor(g));
-      ctx.stroke();
-      ctx.fillText(g.toFixed(2), 2, yFor(g) + 3);
+    const x = (time: number) => (time - start) / extent * width;
+    for (const item of intervals) {
+      if (item.end_time < start || item.start_time > end) continue;
+      const left = Math.max(0, x(item.start_time));
+      const right = Math.min(width, x(item.end_time));
+      ctx.fillStyle = "#24201a";
+      ctx.fillRect(left, 0, right - left, height);
+      ctx.fillStyle = "#bb884f";
+      ctx.fillRect(left, 0, Math.max(1, right - left), 2);
+      ctx.strokeStyle = "#8f6a41";
+      if (item.start_time >= start) line(ctx, left, 0, left, height);
+      if (item.end_time <= end) line(ctx, right, 0, right, height);
     }
-    // threshold
-    ctx.strokeStyle = "#f59e0b";
-    ctx.setLineDash([6, 4]);
-    ctx.beginPath();
-    ctx.moveTo(28, yFor(threshold));
-    ctx.lineTo(W, yFor(threshold));
-    ctx.stroke();
+    ctx.strokeStyle = "#27272a";
+    for (let i = 1; i < count; i++) line(ctx, i * width / count, 0, i * width / count, height);
+    for (let i = 1; i < labels.length; i++) line(ctx, 0, lane * i, width, lane * i);
+    ctx.strokeStyle = "#35353a";
+    ctx.setLineDash([2, 5]);
+    for (let i = 0; i < labels.length; i++) line(ctx, 0, lane * (i + .5), width, lane * (i + .5));
     ctx.setLineDash([]);
-    ctx.fillStyle = "#f59e0b";
-    ctx.fillText(`threshold ${threshold.toFixed(2)}`, W - 110, yFor(threshold) - 4);
-
-    if (frames.length > 1) {
-      ctx.strokeStyle = "#38bdf8";
-      ctx.lineWidth = 1.6;
+    ctx.strokeStyle = "#e1e1e5";
+    ctx.lineWidth = 1;
+    block?.samples.forEach((row, channel) => {
+      const center = lane * (channel + .5);
+      const yFor = (v: number) => center - v / gain * lane * .42;
+      let pixel = -1;
+      let first = 0;
+      let last = 0;
+      let low = 0;
+      let high = 0;
+      const envelope = new Path2D();
       ctx.beginPath();
-      frames.forEach((f, i) => {
-        const x = 28 + (i / (frames.length - 1)) * (W - 36);
-        const y = yFor(Math.min(1, Math.max(0, f.score)));
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
-      const last = frames[frames.length - 1];
-      if (last.above_threshold) {
-        ctx.fillStyle = "#f87171";
-        ctx.beginPath();
-        ctx.arc(28 + (W - 36), yFor(Math.min(1, last.score)), 4, 0, Math.PI * 2);
-        ctx.fill();
+      const flush = () => {
+        if (pixel < 0) return;
+        ctx.lineTo(pixel + .5, first);
+        ctx.lineTo(pixel + .5, last);
+        envelope.moveTo(pixel + .5, low);
+        envelope.lineTo(pixel + .5, high);
+      };
+      for (let index = 0; index < row.length; index++) {
+        const time = block.times[index];
+        if (time < start || time > end) continue;
+        const px = Math.min(Math.ceil(width) - 1, Math.floor(x(time)));
+        const y = yFor(row[index]);
+        if (px !== pixel) {
+          flush();
+          pixel = px;
+          first = low = high = y;
+        }
+        last = y;
+        low = Math.min(y, low);
+        high = Math.max(y, high);
       }
-    } else {
-      ctx.fillStyle = "#64748b";
-      ctx.font = "13px sans-serif";
-      ctx.fillText("Classifier score per 2 s window (uncalibrated — not a clinical probability).", 36, H / 2);
-    }
-  }, [frames]);
-
-  return <canvas ref={ref} width={960} height={150} className="w-full rounded-lg border border-slate-700" />;
-}
-
-/** Small SVG sparkline for an event score trace. */
-export function Sparkline({ values, threshold }: { values: number[]; threshold: number }) {
-  if (!values || values.length === 0) return <span className="text-slate-500">no trace</span>;
-  const W = 180;
-  const H = 36;
-  const max = Math.max(1, ...values);
-  const pts = values.map((v, i) => `${(i / Math.max(values.length - 1, 1)) * W},${H - 2 - (v / max) * (H - 6)}`).join(" ");
-  const ty = H - 2 - (Math.min(threshold, max) / max) * (H - 6);
-  return (
-    <svg width={W} height={H} className="inline-block rounded bg-slate-900" aria-label="score trace">
-      <line x1={0} x2={W} y1={ty} y2={ty} stroke="#f59e0b" strokeDasharray="4 3" strokeWidth={1} />
-      <polyline points={pts} fill="none" stroke="#38bdf8" strokeWidth={1.5} />
-    </svg>
-  );
-}
-
-/** Mini waveform (selected channels stacked) for an event detail, from API samples. */
-export function MiniWaveform({ channels, samples }: { channels: string[]; samples: number[][] }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const W = canvas.width;
-    const H = canvas.height;
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = "#0c1420";
-    ctx.fillRect(0, 0, W, H);
-    const show = samples.slice(0, 4);
-    const laneH = H / Math.max(show.length, 1);
-    show.forEach((row, ch) => {
-      const mid = ch * laneH + laneH / 2;
-      const maxAbs = Math.max(1, ...row.map((v) => Math.abs(v)));
-      ctx.strokeStyle = COLORS[ch % COLORS.length];
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      row.forEach((v, i) => {
-        const x = (i / Math.max(row.length - 1, 1)) * W;
-        const y = mid - (v / maxAbs) * (laneH / 2) * 0.85;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
+      flush();
       ctx.stroke();
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = "10px sans-serif";
-      ctx.fillText(channels[ch] ?? "", 4, ch * laneH + 11);
+      ctx.stroke(envelope);
     });
-  }, [channels, samples]);
-  return <canvas ref={ref} width={640} height={120} className="w-full rounded border border-slate-700" />;
+  }, [block, start, end, extent, gain, height, intervals, labels.length, lane, count, width]);
+
+  useEffect(() => {
+    if (!score.current) return;
+    const ctx = setup(score.current, width, 86);
+    if (!ctx) return;
+    const x = (time: number) => (time - start) / extent * width;
+    const y = (value: number) => 74 - value * 62;
+    ctx.fillStyle = "#382d20";
+    for (const interval of high) {
+      const left = Math.max(0, x(interval.start_time));
+      const right = Math.min(width, x(interval.end_time));
+      if (right > left) ctx.fillRect(left, 0, right - left, 86);
+    }
+    ctx.strokeStyle = "#27272a";
+    [0, .5, 1].forEach((value) => line(ctx, 0, y(value), width, y(value)));
+    for (let i = 1; i < count; i++) line(ctx, i * width / count, 0, i * width / count, 86);
+    if (threshold !== undefined) {
+      ctx.strokeStyle = "#f0b768";
+      ctx.setLineDash([6, 5]);
+      line(ctx, 0, y(threshold), width, y(threshold));
+      ctx.setLineDash([]);
+    }
+    const visible = scores.filter((point) => point.time >= start && point.time <= end);
+    ctx.strokeStyle = "#f0f0f3";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    visible.forEach(({ time, value }) => ctx.lineTo(x(time), y(value)));
+    ctx.stroke();
+    if (visible.length === 1) {
+      ctx.fillStyle = "#f0f0f3";
+      ctx.fillRect(x(visible[0].time) - 2, y(visible[0].value) - 2, 4, 4);
+    }
+  }, [scores, threshold, start, end, extent, width, count, high, showScores]);
+
+  const move = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    setCursor(Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)));
+  };
+  const keyMove = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") { setCursor(null); return; }
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    setCursor((previous) => event.key === "Home" ? 0 : event.key === "End" ? 1 :
+      Math.max(0, Math.min(1, (previous ?? .5) + (event.key === "ArrowLeft" ? -.02 : .02))));
+  };
+  const cursorTime = cursor === null ? null : start + extent * cursor;
+  const nearest = cursorTime === null ? undefined : scores.filter((point) => point.time >= start && point.time <= end)
+    .reduce<Trace | undefined>((best, point) => !best || Math.abs(point.time - cursorTime) < Math.abs(best.time - cursorTime) ? point : best, undefined);
+
+  return <figure className="instrument">
+    <figcaption className="instrument-head"><div><strong>{title}</strong><span>{labels.length ? `${labels.length} channels · µV` : "EEG samples"}</span></div>
+      <span className="scale">±{gain} µV / lane</span>
+    </figcaption>
+    <div className="scope-grid">
+      <div className="scope-labels" aria-hidden="true">
+        {labels.map((name, index) => <span title={name} key={`${name}-${index}`} style={{ height: lane }}>{name}</span>)}
+        {showScores && <div className="score-legend"><span>1.0</span><span>Score</span><span>0.0</span></div>}
+      </div>
+      <div className="scope-content" ref={wrap} tabIndex={0} onPointerMove={move} onPointerLeave={() => setCursor(null)}
+        onKeyDown={keyMove} onBlur={() => setCursor(null)}
+        aria-label={`${title}. ${labels.join(", ")}. Arrow keys move time cursor.`}>
+        <canvas aria-label={`Waveforms from ${seconds(start)} to ${seconds(end)}`} ref={wave} style={{ height }} />
+        {showScores && <><canvas aria-label="Uncalibrated classifier score and model threshold" ref={score} className="score-canvas" />
+          {!scores.length && scorePending && <span className="score-pending">{scorePending}</span>}</>}
+        {cursor !== null && <span aria-hidden="true" className="scope-cursor" style={{ left: `${cursor * 100}%` }}/>}
+      </div>
+      <span className="axis-title">Time</span>
+      <div className="time-axis">{domain.map((value, index) => <span key={index}>{seconds(value, Number.isInteger(value) ? 0 : 1)}</span>)}</div>
+    </div>
+    <div className="instrument-foot">
+      <span><i className={intervals.length ? "event-key" : "signal-key"}/> {intervals.length ? "Shaded: candidate interval" : "Recorded signal"}</span>
+      {threshold !== undefined && <span><i className="threshold-key"/> Threshold {fmt(threshold, 2)}</span>}
+      {cursorTime !== null && <output>Cursor {seconds(cursorTime, 2)}{nearest && ` · score ${fmt(nearest.value, 3)} at ${seconds(nearest.time, 2)}`}</output>}
+    </div>
+  </figure>;
 }

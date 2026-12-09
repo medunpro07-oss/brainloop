@@ -116,14 +116,14 @@ export const api = {
   recordings: () => req<RecordingInfo[]>("/api/recordings"),
   recording: (id: string) => req<RecordingInfo>(`/api/recordings/${id}`),
   waveform: (id: string, start: number, end: number, maxPoints = 400) =>
-    req<{ channels: string[]; samples: number[][]; seizures: number[][]; is_synthetic: boolean }>(
+    req<{ channels: string[]; samples: number[][]; seizures: number[][]; is_synthetic: boolean; start_time: number; end_time: number; sfreq: number }>(
       `/api/recordings/${id}/waveform?start=${start}&end=${end}&max_points=${maxPoints}`
     ),
   models: () => req<ModelInfo[]>("/api/models"),
   promote: (id: string, reason = "manual_promotion") =>
     req<ModelInfo>(`/api/models/${id}/promote`, { method: "POST", body: JSON.stringify({ reason }) }),
   promotionGate: (id: string) =>
-    req<{ passed: boolean; reasons: string[]; candidate_model_id?: string; parent?: Record<string, unknown>; candidate?: Record<string, unknown> }>(
+    req<{ passed: boolean; reasons: string[]; candidate_model_id?: string; evaluation_recording_id?: string; parent?: Record<string, unknown>; candidate?: Record<string, unknown> }>(
       `/api/models/${id}/promotion-gate`
     ),
   trainBaseline: () => req<unknown>("/api/models/train-baseline", { method: "POST" }),
@@ -133,7 +133,7 @@ export const api = {
       body: JSON.stringify({ baseline_id: baselineId, evaluation_recording_id: evaluationRecordingId }),
     }),
   evaluations: (recordingId?: string) =>
-    req<EvaluationInfo[]>(`/api/evaluations${recordingId ? `?recording_id=${recordingId}` : ""}`),
+    req<EvaluationInfo[]>(`/api/evaluations${recordingId ? `?recording_id=${encodeURIComponent(recordingId)}` : ""}`),
   events: (recordingId?: string, reviewStatus?: string) => {
     const q = new URLSearchParams();
     if (recordingId) q.set("recording_id", recordingId);

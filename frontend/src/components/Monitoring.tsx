@@ -1,214 +1,214 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { API_URL, WS_URL, api, fmt, fmtTime, type ModelInfo, type RecordingInfo } from "@/lib/api";
-import { ScoreChart, WaveformCanvas, type ReplayFrame } from "./charts";
-import { Badge, Card, CardTitle, EmptyState, ErrorBanner, StatusDot } from "./ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { WS_URL, api, fmt, type EventInfo, type ModelInfo, type RecordingInfo } from "@/lib/api";
+import { Instrument, replaySignal, seconds, useRawSignal, type ReplayFrame } from "./charts";
+import { Empty, Notice, PageHead } from "./ui";
 import Icon from "./icons";
 
-type LiveEvent = Record<string, unknown> & { type?: string };
+type ReplayEvent = Pick<EventInfo, "start_time" | "end_time" | "peak_model_score"> & {
+  id?: string; event_id?: string; created?: boolean;
+};
+type Run = "ready" | "starting" | "playing" | "paused" | "complete";
 
-export default function Monitoring({ recordings, models, onEventsChanged }: {
-  recordings: RecordingInfo[];
-  models: ModelInfo[];
-  onEventsChanged: () => void;
+export default function Monitoring({ recordings, models, recording, model, onRecording, onModel, onChanged, revision }: {
+  recordings: RecordingInfo[]; models: ModelInfo[]; recording?: RecordingInfo; model?: ModelInfo;
+  onRecording: (id: string) => void; onModel: (id: string) => void; onChanged: () => void; revision: number;
 }) {
-  const [recordingId, setRecordingId] = useState("synthetic_demo_adaptation");
-  const [modelId, setModelId] = useState("");
   const [speed, setSpeed] = useState(8);
+  const [run, setRun] = useState<Run>("ready");
   const [frames, setFrames] = useState<ReplayFrame[]>([]);
-  const [liveEvents, setLiveEvents] = useState<LiveEvent[]>([]);
-  const [playing, setPlaying] = useState(false);
-  const [done, setDone] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const wsRef = useRef<WebSocket | null>(null);
+  const [stored, setStored] = useState<EventInfo[]>([]);
+  const [emitted, setEmitted] = useState<ReplayEvent[]>([]);
+  const [position, setPosition] = useState(0);
+  const [cursorDraft, setCursorDraft] = useState<number | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [restBusy, setRestBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [eventError, setEventError] = useState("");
+  const [notice, setNotice] = useState("");
+  const socket = useRef<WebSocket | null>(null);
+  const queue = useRef<ReplayFrame[]>([]);
+  const completed = useRef(false);
+  const drawing = useRef(0);
+  const playing = run === "playing" || run === "starting";
+  const locked = playing || run === "paused" || restBusy;
+  const id = recording?.id ?? "";
+  const modelId = model?.id;
+  const duration = recording?.duration ?? 0;
+  const last = frames.at(-1);
+  const end = last?.end_time ?? Math.min(duration, position + 16);
+  const start = last ? Math.max(0, end - 16) : position;
+  const raw = useRawSignal(!last ? id : "", start, end, recording?.sfreq ?? 0, retry);
+  const filtered = useMemo(() => replaySignal(frames.filter((frame) => frame.end_time >= start)), [frames, start]);
+
+  useEffect(() => () => { socket.current?.close(); socket.current = null; }, []);
+  useEffect(() => {
+    if (!id) return;
+    let current = true;
+    api.events(id).then((events) => {
+      if (current) { setStored(events); setEventError(""); }
+    }).catch((failure) => { if (current) setEventError(String(failure)); });
+    return () => { current = false; };
+  }, [id, revision, retry]);
 
   useEffect(() => {
-    // Default to the active model for this recording's family (blank = server-side active).
-    const rec = recordings.find((r) => r.id === recordingId);
-    const active = models.find((m) => m.status === "active" && (!rec || m.family === rec.model_family));
-    if (active) setModelId(active.id);
-  }, [models, recordingId, recordings]);
-
-  const stop = useCallback(() => {
-    wsRef.current?.close();
-    wsRef.current = null;
-    setPlaying(false);
-  }, []);
-
-  useEffect(() => () => stop(), [stop]);
-
-  const play = useCallback(() => {
-    stop();
-    setFrames([]);
-    setLiveEvents([]);
-    setDone(false);
-    setError(null);
-    setNotice(null);
-    setPlaying(true);
-    const q = new URLSearchParams({ speed: String(speed) });
-    if (modelId) q.set("model_id", modelId);
-    const ws = new WebSocket(`${WS_URL}/ws/replay/${recordingId}?${q.toString()}`);
-    wsRef.current = ws;
-    ws.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data) as LiveEvent;
-        if (msg.type === "frame") {
-          setFrames((prev) => [...prev.slice(-179), msg as unknown as ReplayFrame]);
-        } else if (msg.type === "event") {
-          setLiveEvents((prev) => [...prev, msg]);
-          onEventsChanged();
-        } else if (msg.type === "done") {
-          setDone(true);
-          setPlaying(false);
-          onEventsChanged();
-        } else if (msg.type === "error") {
-          setError(String(msg.detail ?? "replay error"));
-          setPlaying(false);
-        }
-      } catch {
-        /* ignore malformed frames */
+    if (!playing) return;
+    const period = Math.max(24, 1000 / speed);
+    const timer = window.setInterval(() => {
+      if (queue.current.length) {
+        const now = performance.now();
+        const count = Math.max(1, Math.floor((now - drawing.current) * speed / 1000));
+        drawing.current = now;
+        const fresh = queue.current.splice(0, count);
+        setFrames((previous) => [...previous, ...fresh].slice(-24));
+        setRun("playing");
       }
-    };
-    ws.onerror = () => {
-      setError(`WebSocket failed (${WS_URL}). Is the API running at ${API_URL}? Falling back is available via “Replay (REST)”.`);
-      setPlaying(false);
-    };
-    ws.onclose = () => setPlaying(false);
-  }, [modelId, recordingId, speed, stop, onEventsChanged]);
+      if (completed.current && !queue.current.length) setRun("complete");
+    }, period);
+    return () => window.clearInterval(timer);
+  }, [playing, speed]);
 
-  const replayRest = async () => {
-    setError(null);
-    setNotice("Running REST replay (computing features for the whole recording)…");
-    try {
-      const summary = await api.replay(recordingId, modelId || undefined);
-      setNotice(`REST replay finished: ${summary.frame_count} windows, ${summary.events.length} candidate event(s) (${summary.persisted_event_ids.length} newly persisted). Open Event Review to label them.`);
-      setLiveEvents(summary.events as LiveEvent[]);
-      onEventsChanged();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
+  const reset = () => {
+    const oldSocket = socket.current;
+    socket.current = null;
+    oldSocket?.close();
+    queue.current = [];
+    completed.current = false;
+    setFrames([]);
+    setEmitted([]);
+    setPosition(0);
+    setCursorDraft(null);
+    setRun("ready");
+    setError("");
+    setNotice("");
   };
 
-  const last = frames[frames.length - 1];
-  const rec = recordings.find((r) => r.id === recordingId);
-  const qualityKind = last?.quality_status === "ok" ? "ok" : last?.quality_status === "warning" ? "warn" : "idle";
+  const begin = () => {
+    reset();
+    setRun("starting");
+    drawing.current = performance.now();
+    const query = new URLSearchParams({ speed: String(speed) });
+    if (modelId) query.set("model_id", modelId);
+    const ws = new WebSocket(`${WS_URL}/ws/replay/${encodeURIComponent(id)}?${query}`);
+    socket.current = ws;
+    const fail = (message: string) => {
+      if (socket.current !== ws) return;
+      socket.current = null;
+      ws.close();
+      setError(message);
+      onChanged();
+      setRun("ready");
+    };
+    ws.onmessage = ({ data }) => {
+      if (socket.current !== ws) return;
+      try {
+        const item = JSON.parse(data);
+        if (item.type === "frame") {
+          if (!queue.current.length) drawing.current = performance.now();
+          queue.current.push(item as ReplayFrame);
+        } else if (item.type === "event") {
+          setEmitted((previous) => [...previous, item as ReplayEvent]);
+        } else if (item.type === "done") {
+          completed.current = true;
+          onChanged();
+        } else if (item.type === "error") {
+          fail(String(item.detail));
+        }
+      } catch {
+        fail("Replay received an unreadable frame. Start again or use batch replay.");
+      }
+    };
+    ws.onerror = () => fail("Could not connect to the replay stream. Try again or use batch replay.");
+    ws.onclose = () => { if (!completed.current) fail("Replay disconnected before completion. Start again to retry."); };
+  };
 
-  return (
-    <section className="space-y-4">
-      <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm leading-relaxed text-amber-100">
-        <span className="font-semibold">Offline recorded replay — not live monitoring.</span>{" "}
-        The recording is processed as a finished segment with zero-phase filtering, then streamed at
-        accelerated speed. Scores are uncalibrated model outputs, not clinical probabilities, and event
-        “detection times” are positions in the recording — not notification times.
-        {rec && (
-          <span className="mt-1.5 flex flex-wrap items-center gap-2 text-amber-200/90">
-            <span className="font-mono text-xs">{rec.id}</span>
-            {rec.is_synthetic ? <Badge kind="synthetic">SYNTHETIC</Badge> : <Badge kind="real">REAL RESEARCH · {rec.source.toUpperCase()}</Badge>}
-            <span>{rec.channels.length} channels · {rec.sfreq} Hz · {fmt(rec.duration, 0)} s · partition “{rec.partition}”</span>
-          </span>
-        )}
+  const batch = async () => {
+    setError("");
+    setNotice("");
+    setRestBusy(true);
+    try {
+      const result = await api.replay(id, modelId);
+      setEmitted(result.events as ReplayEvent[]);
+      setNotice(`Batch replay processed ${result.frame_count} windows and found ${result.events.length} candidate events.`);
+      onChanged();
+    } catch (failure) { setError(String(failure)); }
+    finally { setRestBusy(false); }
+  };
+
+  const matching = stored.filter((item) => item.recording_id === id && (!modelId || modelId === item.model_version_id));
+  const intervals = [...matching, ...emitted.filter((item) => !matching.some((saved) =>
+    saved.start_time === item.start_time && saved.end_time === item.end_time))].sort((a, b) => a.start_time - b.start_time);
+  const currentPosition = last?.end_time ?? position;
+  const previewMax = Math.max(0, duration - 1);
+  const seek = (time: number) => { reset(); setPosition(Math.min(previewMax, Math.max(0, time))); };
+
+  return <section>
+    <PageHead title="EEG monitoring" description="Inspect recorded signals and follow model scores during offline replay."/>
+    <div className="toolbar monitor-select">
+      <label>Recording<select id="mon-recording" value={id} disabled={locked || !recordings.length} onChange={(event) => { reset(); onRecording(event.target.value); }}>
+        {!recordings.length && <option value="">No recordings available</option>}
+        {recordings.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+      </select></label>
+      <label>Replay model<select id="mon-model" value={modelId ?? ""} disabled={locked || !id} onChange={(event) => { reset(); onModel(event.target.value); }}>
+        <option value="">Use active model</option>
+        {models.filter((item) => item.family === recording?.model_family).map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+      </select></label>
+      {recording && <div className="channel-rate"><strong>{recording.sfreq} Hz · {recording.channels.length} channels</strong>
+        <span>{recording.is_synthetic ? "Synthetic recording" : `${recording.source.toUpperCase()} research EEG`} · {recording.partition}</span></div>}
+    </div>
+    {error && <Notice error>{error}</Notice>}
+    {notice && <Notice>{notice}</Notice>}
+    {raw?.error && <Notice error>Unable to load the recorded waveform. <button className="text-button" onClick={() => setRetry(retry + 1)}>Retry waveform</button></Notice>}
+    {recording ? <div className="monitor-console">
+      <div className="transport">
+        <div className="transport-controls">
+          <button className="button primary" disabled={restBusy} onClick={playing ? () => setRun("paused") :
+            run === "paused" ? () => { drawing.current = performance.now(); setRun("playing"); } : begin}>
+            <Icon name={playing ? "pause" : "play"} size={16}/>{playing ? "Pause" : run === "paused" ? "Resume" : "Play replay"}
+          </button>
+          <button className="button icon-button" aria-label="Reset replay" title="Reset replay" onClick={reset} disabled={restBusy}><Icon name="reset" size={17}/></button>
+          <label className="speed-label"><span className="sr-only">Replay speed</span><select id="mon-speed" value={speed} disabled={locked} onChange={(event) => setSpeed(Number(event.target.value))}>
+            {[1, 4, 8, 30, 120, 240].map((value) => <option key={value} value={value}>{value}×</option>)}
+          </select></label>
+        </div>
+        <div className="transport-time">
+          <span className="clock"><strong>{seconds(currentPosition, 0)}</strong> / {seconds(duration, 0)}</span>
+          {locked ? <progress max={duration || 1} value={currentPosition} aria-label="Replay position"/> :
+            <input type="range" min={0} max={previewMax} step={1} aria-label="Preview time in seconds"
+              value={cursorDraft ?? Math.min(currentPosition, previewMax)}
+              onChange={(event) => setCursorDraft(Number(event.currentTarget.value))}
+              onPointerUp={() => { if (cursorDraft !== null) seek(cursorDraft); }}
+              onKeyUp={() => { if (cursorDraft !== null) seek(cursorDraft); }}
+              onBlur={() => { if (cursorDraft !== null) seek(cursorDraft); }}/>}
+        </div>
+        <span className="run-state" role="status">{({ ready: "Preview", starting: "Preparing replay", playing: "Replay running", paused: "Playback paused", complete: "Replay complete" })[run]}</span>
       </div>
-
-      <Card>
-        <div className="flex flex-wrap items-end gap-3">
-          <label htmlFor="mon-recording" className="bl-label min-w-0 flex-1 basis-56">
-            Recording
-            <select id="mon-recording" value={recordingId} onChange={(e) => setRecordingId(e.target.value)} className="bl-input">
-              {recordings.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.id} ({r.is_synthetic ? "synthetic" : r.source}, {r.partition})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label htmlFor="mon-model" className="bl-label min-w-0 flex-1 basis-56">
-            Model (blank = active)
-            <select id="mon-model" value={modelId} onChange={(e) => setModelId(e.target.value)} className="bl-input">
-              <option value="">active model</option>
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.id} ({m.kind}, {m.status})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label htmlFor="mon-speed" className="bl-label w-28 shrink-0">
-            Speed
-            <select id="mon-speed" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className="bl-input">
-              {[1, 4, 8, 30, 120, 240].map((s) => (
-                <option key={s} value={s}>{s}×</option>
-              ))}
-            </select>
-          </label>
-          {!playing ? (
-            <button onClick={play} className="flex items-center gap-1.5 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500"><Icon name="play" size={15} /> Play replay</button>
-          ) : (
-            <button onClick={() => { stop(); setNotice("Replay stopped by user; events emitted so far are persisted."); }} className="flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500"><Icon name="stop" size={14} /> Stop</button>
-          )}
-          <button onClick={replayRest} className="rounded-lg border border-[var(--border-strong)] px-4 py-2 text-sm text-slate-200 hover:bg-white/[0.04]">Replay (REST)</button>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-slate-300" aria-live="polite">
-          <span className="flex items-center gap-2">
-            <StatusDot kind={playing ? "ok" : done ? "idle" : "idle"} />
-            {playing ? "Streaming recorded frames…" : done ? "Replay complete" : "Idle"}
-          </span>
-          {last && (
-            <>
-              <span>position <b className="font-mono">{fmtTime(last.end_time)}</b> / {rec ? fmtTime(rec.duration) : "—"}</span>
-              <span>score <b className={last.above_threshold ? "text-rose-300" : "text-cyan-200"}>{fmt(last.score, 2)}</b> / threshold {fmt(last.threshold, 2)}</span>
-              <span className="flex items-center gap-1.5">
-                signal quality
-                <Badge kind={qualityKind === "ok" ? "ok" : qualityKind === "warn" ? "warn" : "neutral"}>
-                  {last.quality_status === "ok" ? "OK" : last.quality_status === "warning" ? "WARNING flags" : last.quality_status}
-                </Badge>
-              </span>
-            </>
-          )}
-          {done && <Badge kind="ok">replay complete</Badge>}
-        </div>
-      </Card>
-
-      {error && <ErrorBanner>{error}</ErrorBanner>}
-      {notice && <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-slate-200">{notice}</div>}
-
-      <Card>
-        <CardTitle hint="Stacked channels (µV, preprocessed for display). Pink shading marks windows at/above threshold — the runs the tracker turns into candidate events.">
-          EEG waveform
-          {rec && <span className="ml-2 font-mono text-xs font-normal text-slate-500">{rec.channels.length} ch · {rec.sfreq} Hz</span>}
-        </CardTitle>
-        <WaveformCanvas frames={frames} height={300} />
-        <div className="mt-4">
-          <CardTitle hint="Uncalibrated classifier score per 2 s window. Dashed line = locked threshold. This is a recorded replay score, not a notification.">
-            Model score
-          </CardTitle>
-          <ScoreChart frames={frames} />
-        </div>
-      </Card>
-
-      <Card>
-        <CardTitle hint="Persisted immediately on emission (exactly once per recording/model/interval) and available in Event Review.">
-          Candidate events emitted in this replay ({liveEvents.length})
-        </CardTitle>
-        {liveEvents.length === 0 ? (
-          <EmptyState title="No candidate events yet in this replay">
-            Press Play — events appear here when a run of windows above threshold reaches the minimum duration.
-          </EmptyState>
-        ) : (
-          <ul className="space-y-2 text-sm">
-            {liveEvents.map((e, i) => (
-              <li key={i} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-[var(--surface-2)] px-3.5 py-2.5 ring-1 ring-[var(--border)]">
-                <span className="font-mono text-xs font-semibold">{fmtTime(Number(e.start_time))} – {fmtTime(Number(e.end_time))}</span>
-                <span>peak {fmt(Number(e.peak_model_score), 2)}</span>
-                <span className={e.created ? "text-emerald-300" : "text-slate-400"}>{e.created ? "newly persisted" : "already stored (dedup)"}</span>
-                <span className="font-mono text-[11px] text-slate-500">{String(e.model_version_id)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-    </section>
-  );
+      <Instrument block={last ? filtered : raw?.block} start={start} end={end} channels={recording.channels}
+        title={last ? "Filtered replay signal" : raw?.block ? "Recorded EEG preview" : raw?.error ? "Waveform unavailable" : "Loading recorded EEG"}
+        scorePending={run === "starting" ? "Preparing classifier scores…" : "Scores appear during replay"}
+        scores={frames.map((frame) => ({ time: frame.end_time, value: frame.score }))}
+        high={frames.filter((frame) => frame.above_threshold)} threshold={last?.threshold ?? model?.threshold} intervals={intervals}/>
+      <div className="scope-status">
+        <span>Signal quality <b>{last?.quality_status === "ok" ? "No flags reported" : last?.quality_status === "warning" ? "Flagged for inspection" : last?.quality_status ?? "Available during replay"}</b></span>
+        <span>Classifier score <b>{last ? fmt(last.score, 3) : "—"}</b></span>
+        {run === "paused" && <span>The display is paused. The server continues processing the recording.</span>}
+      </div>
+    </div> : <Empty title="No recording selected">Seed the synthetic demo from Overview to open the instrument.</Empty>}
+    <div className="monitor-below">
+      <section>
+        <header className="section-head"><h2>Candidate timeline</h2><span>{intervals.length} for this recording and model</span></header>
+        {eventError && <Notice error>Unable to load stored events. <button className="text-button" onClick={() => setRetry(retry + 1)}>Retry</button></Notice>}
+        <ul className="line-list candidate-list">{intervals.map((item) => <li key={`${item.start_time}-${item.end_time}`}>
+          <button className="text-button mono" disabled={locked} onClick={() => seek(item.start_time - 3)}>{seconds(item.start_time)} to {seconds(item.end_time)}</button><span>Peak {fmt(item.peak_model_score, 2)}</span>
+        </li>)}</ul>
+        {!intervals.length && <p>Candidate events appear here when the model emits an interval.</p>}
+        <a className="inline-link" href="#events">Review stored events <Icon name="arrow" size={16}/></a>
+      </section>
+      <section className="methods"><h2>Replay options</h2><p>Scores are uncalibrated classifier outputs. Signal flags call for inspection.</p>
+        <button className="button" disabled={!id || locked} onClick={batch}>{restBusy ? "Processing…" : "Run batch replay"}</button>
+        <details><summary>Signal and timing</summary><p>Preview shows stored EEG samples. Replay uses offline zero-phase preprocessing and the waveform samples supplied by the replay service. Time denotes position in the recording. The service caps the delay at 250 ms per window.</p></details>
+      </section>
+    </div>
+  </section>;
 }

@@ -32,6 +32,11 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("train-personalized", help="Train + evaluate a personalized candidate on an untouched future recording")
     p.add_argument("--baseline-id", default="baseline-synthetic-demo-v1")
     p.add_argument("--evaluation-recording-id", default="synthetic_demo_evaluation")
+    p.add_argument("--evaluation-kind", default="final_held_out_cross_subject",
+                   choices=["final_held_out_cross_subject", "longitudinal_within_subject", "development_validation"])
+
+    p = sub.add_parser("promotion-gate", help="Print the BL-005 promotion gate report for a model")
+    p.add_argument("model_id")
 
     p = sub.add_parser("promote", help="Promote a model version (personalized models must be evaluated first)")
     p.add_argument("model_id")
@@ -78,13 +83,15 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "train-personalized":
         from .modeling.adaptation import train_and_evaluate_personalized
 
-        result = train_and_evaluate_personalized(repo, args.baseline_id, args.evaluation_recording_id, seed=settings.random_seed)
+        result = train_and_evaluate_personalized(repo, args.baseline_id, args.evaluation_recording_id, seed=settings.random_seed, evaluation_kind=args.evaluation_kind)
         print(json.dumps({
             "candidate_model_id": result["candidate_model_id"],
             "promoted": result["promoted"],
             "baseline_metrics": result["baseline"]["metrics"],
             "personalized_metrics": result["personalized"]["metrics"],
         }, indent=2, default=str))
+    elif args.command == "promotion-gate":
+        print(json.dumps(repo.promotion_gate(args.model_id), indent=2, default=str))
     elif args.command == "promote":
         print(json.dumps(repo.promote_model(args.model_id, args.reason), indent=2, default=str))
     elif args.command == "status":

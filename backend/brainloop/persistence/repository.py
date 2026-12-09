@@ -23,6 +23,11 @@ def iso(value: datetime | None) -> str | None:
     return value.astimezone(timezone.utc).isoformat()
 
 
+def _aware(value: datetime) -> datetime:
+    """Normalize SQLite-loaded (naive) and in-session (aware) timestamps for sorting."""
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
 def recording_dict(item: Recording) -> dict[str, Any]:
     return {
         "id": item.id, "subject_id": item.subject_id, "display_name": item.display_name,
@@ -182,7 +187,18 @@ class Repository:
                 return existing, False
             item = CandidateEvent(**values)
             session.add(item)
-            session.commit()
+            try:
+                session.commit()
+            except Exception:
+                # BL-009: a concurrent REST/WS replay may have inserted the same
+                # event_key first. Roll back and return the winner instead of
+                # propagating a uniqueness violation to the caller.
+                session.rollback()
+                existing = session.scalar(select(CandidateEvent).where(CandidateEvent.event_key == values["event_key"]))
+                if existing is None:
+                    raise
+                _ = existing.recording, existing.annotations
+                return existing, False
             _ = item.recording, item.annotations
             return item, True
 
@@ -205,7 +221,7 @@ class Repository:
     def annotate(self, event_id: str, label: str, source: str, notes: str | None = None) -> dict[str, Any]:
         if label not in {"yes", "no", "uncertain"}:
             raise ValueError("Feedback label must be yes, no, or uncertain")
-        if source not in {"patient", "clinician", "demonstration_patient"}:
+        if source not in {"patient", "clinician", "demonstration_patient", "simulated_annotation"}:
             raise ValueError("Unsupported annotation source")
         with self.session_factory() as session:
             event = session.get(CandidateEvent, event_id)
@@ -220,40 +236,59 @@ class Repository:
                 review_status=review_status, weak_label_weight=weight,
                 eligible_for_training=eligible, notes=notes,
             )
-            event.latest_feedback = label
-            event.review_status = review_status
             session.add(annotation)
+            session.flush()
+            # BL-004: a clinician (authoritative) annotation is never silently
+            # overridden by later patient/demo/simulated feedback. The effective
+            # latest feedback is the latest clinician label when one exists.
+            annotations = sorted(event.annotations, key=lambda item: _aware(item.feedback_at))
+            clinician = [a for a in annotations if a.source == "clinician"]
+            effective = clinician[-1] if clinician else annotation
+            event.latest_feedback = effective.label
+            event.review_status = "clinician_reviewed" if clinician else review_status
             session.add(Activity(kind="feedback", message=f"{source.replace('_', ' ').title()} recorded {label!r} feedback", details={"event_id": event.id, "recording_id": event.recording_id}))
             session.commit()
             return event_dict(event)
 
-    def eligible_feedback(self, evaluation_recording_id: str, family: str) -> list[dict[str, Any]]:
-        """Return latest eligible labels strictly before the evaluation recording."""
+    def eligible_feedback(self, evaluation_recording_id: str, family: str, subject_id: str | None = None) -> list[dict[str, Any]]:
+        """Return eligible labels strictly before the evaluation recording.
+
+        BL-004: when ``subject_id`` is given, feedback is restricted to that
+        (personalization) subject's recordings — unrelated patients sharing a
+        model family are never combined. The authoritative annotation per event
+        is the latest clinician label when one exists; otherwise the latest
+        label. Uncertain/unanswered events are excluded. Patient/demo/simulated
+        labels are weak supervision (weight < 1), not ground truth.
+        """
         with self.session_factory() as session:
             evaluation_recording = session.get(Recording, evaluation_recording_id)
             if evaluation_recording is None:
                 raise KeyError("Evaluation recording not found")
-            events = session.scalars(
+            query = (
                 select(CandidateEvent).join(Recording, CandidateEvent.recording_id == Recording.id).where(
                     Recording.model_family == family,
                     Recording.chronological_index < evaluation_recording.chronological_index,
-                    CandidateEvent.latest_feedback.in_(["yes", "no"]),
+                    CandidateEvent.recording_id != evaluation_recording_id,
                 ).order_by(CandidateEvent.detected_at)
-            ).unique().all()
+            )
+            if subject_id is not None:
+                query = query.where(Recording.subject_id == subject_id)
+            events = session.scalars(query).unique().all()
             result: list[dict[str, Any]] = []
             for event in events:
-                annotations = sorted(event.annotations, key=lambda item: item.feedback_at)
+                annotations = sorted(event.annotations, key=lambda item: _aware(item.feedback_at))
                 if not annotations:
                     continue
-                latest = annotations[-1]
-                if not latest.eligible_for_training or latest.label not in {"yes", "no"}:
+                clinician = [a for a in annotations if a.source == "clinician"]
+                chosen = clinician[-1] if clinician else annotations[-1]
+                if not chosen.eligible_for_training or chosen.label not in {"yes", "no"}:
                     continue
                 result.append({
                     "event_id": event.id, "recording_id": event.recording_id,
                     "start": event.start_time, "end": event.end_time,
-                    "label": 1 if latest.label == "yes" else 0,
-                    "weight": latest.weak_label_weight, "source": latest.source,
-                    "feedback_at": iso(latest.feedback_at),
+                    "label": 1 if chosen.label == "yes" else 0,
+                    "weight": chosen.weak_label_weight, "source": chosen.source,
+                    "feedback_at": iso(chosen.feedback_at),
                 })
             return result
 
@@ -272,7 +307,24 @@ class Repository:
                 item.evaluation_config = values["evaluation_config"]
                 item.created_at = utcnow()
             session.add(item)
-            session.commit()
+            try:
+                session.commit()
+            except Exception:
+                # BL-009: concurrent upsert of the same (model, recording,
+                # partition) evaluation — roll back and update the winner row.
+                session.rollback()
+                item = session.scalar(select(ModelEvaluation).where(
+                    ModelEvaluation.model_version_id == values["model_version_id"],
+                    ModelEvaluation.recording_id == values["recording_id"],
+                    ModelEvaluation.partition == values["partition"],
+                ))
+                if item is None:
+                    raise
+                item.metrics = values["metrics"]
+                item.confusion_matrix = values["confusion_matrix"]
+                item.evaluation_config = values["evaluation_config"]
+                item.created_at = utcnow()
+                session.commit()
             return evaluation_dict(item)
 
     def evaluations(self, recording_id: str | None = None, family: str | None = None) -> list[dict[str, Any]]:
@@ -292,15 +344,64 @@ class Repository:
                 result.append(values)
             return result
 
+    def promotion_gate(self, model_id: str) -> dict[str, Any]:
+        """BL-005 transparent research acceptance gate for a personalized candidate.
+
+        Compares the candidate with its parent baseline on the identical
+        evaluation recording under the predeclared criteria in
+        ``modeling.validation.RESEARCH_ACCEPTANCE_CRITERIA``. Baselines have no
+        gate (promotion of a baseline is the rollback path).
+        """
+        from ..modeling.validation import promotion_gate_report
+
+        with self.session_factory() as session:
+            target = session.get(ModelVersion, model_id)
+            if target is None:
+                raise KeyError("Model version not found")
+            if target.kind != "personalized":
+                return {
+                    "passed": True, "reasons": [], "candidate_model_id": model_id,
+                    "parent_model_id": target.parent_id, "manual_promotion_only": True,
+                    "note": "Baseline models are not gated; promoting a baseline is the rollback path.",
+                }
+            cand_eval = session.scalar(
+                select(ModelEvaluation).where(ModelEvaluation.model_version_id == model_id)
+                .order_by(ModelEvaluation.created_at.desc())
+            )
+            parent_metrics = None
+            parent_recording_id = None
+            if cand_eval is not None and target.parent_id:
+                parent_eval = session.scalar(
+                    select(ModelEvaluation).where(
+                        ModelEvaluation.model_version_id == target.parent_id,
+                        ModelEvaluation.recording_id == cand_eval.recording_id,
+                    ).order_by(ModelEvaluation.created_at.desc())
+                )
+                if parent_eval is not None:
+                    parent_metrics = parent_eval.metrics
+                    parent_recording_id = parent_eval.recording_id
+            return promotion_gate_report(
+                candidate_model_id=model_id,
+                parent_model_id=target.parent_id,
+                candidate_training_config=target.training_config or {},
+                candidate_metrics=cand_eval.metrics if cand_eval else None,
+                parent_metrics=parent_metrics,
+                candidate_evaluation_recording_id=cand_eval.recording_id if cand_eval else None,
+                parent_evaluation_recording_id=parent_recording_id,
+            )
+
     def promote_model(self, model_id: str, reason: str = "manual_promotion") -> dict[str, Any]:
         with self.session_factory() as session:
             target = session.get(ModelVersion, model_id)
             if target is None:
                 raise KeyError("Model version not found")
             if target.kind == "personalized":
-                evaluated = session.scalar(select(ModelEvaluation).where(ModelEvaluation.model_version_id == model_id))
-                if evaluated is None:
-                    raise ValueError("A personalized model must be evaluated before promotion")
+                gate = self.promotion_gate(model_id)
+                if not gate["passed"]:
+                    raise ValueError(
+                        "Promotion gate failed (BL-005): " + "; ".join(gate["reasons"])
+                        + ". The candidate remains inspectable; the baseline stays active."
+                    )
             current = session.scalar(select(ModelVersion).where(ModelVersion.family == target.family, ModelVersion.status == "active"))
             if current and current.id != target.id:
                 current.status = "archived"

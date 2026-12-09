@@ -47,6 +47,7 @@ class ReplayRequest(BaseModel):
 class TrainPersonalizedRequest(BaseModel):
     baseline_id: str
     evaluation_recording_id: str
+    evaluation_kind: str = "final_held_out_cross_subject"
 
 
 class ChatRequest(BaseModel):
@@ -209,6 +210,13 @@ def create_app(settings: Settings | None = None, repository: Repository | None =
         except Exception as exc:
             raise _http(exc) from exc
 
+    @app.get("/api/models/{model_id}/promotion-gate")
+    def promotion_gate(model_id: str, repo: Repository = Depends(repo_dep)) -> dict[str, Any]:
+        try:
+            return repo.promotion_gate(model_id)
+        except Exception as exc:
+            raise _http(exc) from exc
+
     @app.post("/api/models/{model_id}/promote")
     def promote(model_id: str, body: PromoteRequest, repo: Repository = Depends(repo_dep)) -> dict[str, Any]:
         try:
@@ -222,7 +230,8 @@ def create_app(settings: Settings | None = None, repository: Repository | None =
 
         try:
             return await asyncio.to_thread(
-                train_and_evaluate_personalized, repo, body.baseline_id, body.evaluation_recording_id, settings.random_seed
+                train_and_evaluate_personalized, repo, body.baseline_id, body.evaluation_recording_id,
+                settings.random_seed, body.evaluation_kind,
             )
         except Exception as exc:
             raise _http(exc) from exc

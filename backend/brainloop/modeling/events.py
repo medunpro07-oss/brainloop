@@ -73,49 +73,90 @@ def event_identity(recording_id: str, model_id: str, start: float, end: float) -
 
 @dataclass
 class OnlineEventTracker:
+    """Incremental equivalent of :func:`scores_to_events` (BL-002 fix).
+
+    The previous implementation rescanned all history on every window and used
+    ``last_end - event_end <= merge_gap`` as the pending test. With overlapping
+    windows that watermark fired too early: a run could be finalized and emitted,
+    then a later run within ``merge_gap`` of its end merged in the batch view and
+    was emitted again as a second, overlapping event. This state machine instead
+    keeps one open event and finalizes it only when the current window *starts*
+    strictly after ``open_end + merge_gap`` — at that point no future window can
+    start within the merge gap, so the event's extent is final. Processing is
+    O(1) amortized per window (only the open event's score trace is retained).
+    """
+
     config: EventConfig
     recording_id: str
     model_id: str
-    starts: list[float] = field(default_factory=list)
-    ends: list[float] = field(default_factory=list)
-    scores: list[float] = field(default_factory=list)
     emitted: set[str] = field(default_factory=set)
+    _open: dict[str, Any] | None = field(default=None, repr=False)
+    _last_above: bool = field(default=False, repr=False)
+
+    def _finalize_open(self) -> list[dict[str, Any]]:
+        interval, self._open = self._open, None
+        if interval is None:
+            return []
+        if interval["end_time"] - interval["start_time"] < self.config.minimum_duration_seconds:
+            return []
+        key = event_identity(self.recording_id, self.model_id, interval["start_time"], interval["end_time"])
+        if key in self.emitted:
+            return []
+        self.emitted.add(key)
+        interval = dict(interval)
+        interval["event_key"] = key
+        return [interval]
+
+    def _start_open(self, start: float, end: float, score: float) -> None:
+        self._open = {
+            "start_time": start,
+            "end_time": end,
+            "detection_time": end,
+            "original_model_score": score,
+            "peak_model_score": score,
+            "mean_model_score": score,
+            "score_trace": [round(score, 6)],
+            "last_window_end": end,
+        }
+
+    def _extend_open(self, end: float, score: float) -> None:
+        assert self._open is not None
+        trace = self._open["score_trace"] + [round(score, 6)]
+        self._open["score_trace"] = trace
+        self._open["end_time"] = end
+        self._open["last_window_end"] = end
+        self._open["peak_model_score"] = max(float(self._open["peak_model_score"]), score)
+        self._open["mean_model_score"] = float(np.mean(trace))
 
     def update(self, start: float, end: float, score: float, flush: bool = False) -> list[dict[str, Any]]:
-        self.starts.append(float(start))
-        self.ends.append(float(end))
-        self.scores.append(float(score))
+        start = float(start)
+        end = float(end)
+        score = float(score)
         finalized: list[dict[str, Any]] = []
-        intervals = scores_to_events(np.asarray(self.starts), np.asarray(self.ends), np.asarray(self.scores), self.config)
-        for interval in intervals:
-            # Keep the latest run open until no later run can be merged into it.
-            is_pending = self.ends[-1] - interval["end_time"] <= self.config.merge_gap_seconds
-            if is_pending and not flush:
-                continue
-            key = event_identity(self.recording_id, self.model_id, interval["start_time"], interval["end_time"])
-            if key in self.emitted:
-                continue
-            self.emitted.add(key)
-            interval["event_key"] = key
-            finalized.append(interval)
+        above = score >= self.config.threshold
+        if above:
+            if self._open is None:
+                self._start_open(start, end, score)
+            elif self._last_above or start - float(self._open["end_time"]) <= self.config.merge_gap_seconds:
+                # Same run (previous window above threshold), or a new run close
+                # enough to bridge into the open event — exactly the batch rules.
+                self._extend_open(end, score)
+            else:
+                finalized.extend(self._finalize_open())
+                self._start_open(start, end, score)
+        elif self._open is not None and start - float(self._open["end_time"]) > self.config.merge_gap_seconds:
+            # Below-threshold watermark: every future window starts at or after
+            # this one, so no future run can merge into the open event.
+            finalized.extend(self._finalize_open())
+        self._last_above = above
+        if flush:
+            finalized.extend(self._finalize_open())
         return finalized
 
     def flush(self) -> list[dict[str, Any]]:
-        if not self.starts:
-            return []
-        finalized: list[dict[str, Any]] = []
-        intervals = scores_to_events(np.asarray(self.starts), np.asarray(self.ends), np.asarray(self.scores), self.config)
-        for interval in intervals:
-            key = event_identity(self.recording_id, self.model_id, interval["start_time"], interval["end_time"])
-            if key in self.emitted:
-                continue
-            self.emitted.add(key)
-            interval["event_key"] = key
-            finalized.append(interval)
-        return finalized
+        return self._finalize_open()
 
     def reset(self) -> None:
-        self.starts.clear()
-        self.ends.clear()
-        self.scores.clear()
+        self._open = None
+        self._last_above = False
         self.emitted.clear()

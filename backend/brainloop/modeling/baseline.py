@@ -8,7 +8,7 @@ from typing import Any, Iterable
 
 import joblib
 import numpy as np
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -79,21 +79,38 @@ class ModelBundle:
         return score, latency_ms, self.channel_attributions(features)
 
     def channel_attributions(self, features: FloatArray) -> list[dict[str, Any]]:
-        """Local model attribution, not evidence of clinical seizure localization."""
+        """Channel attribution with an explicit basis label (BL-007).
+
+        Logistic regression: a *local* single-window contribution
+        (|scaled feature × coefficient| summed per channel). Random forest:
+        *global* feature importances summed per channel — these describe the
+        model overall and must not be read as explaining this detection.
+        Gradient boosting exposes no native importances here, so no attribution
+        is reported. In no case is attribution clinical seizure localization.
+        """
         classifier = self.pipeline.named_steps["classifier"]
         scaler = self.pipeline.named_steps["scaler"]
         if hasattr(classifier, "coef_"):
             scaled = scaler.transform(features)
             importance = np.abs(scaled[0] * classifier.coef_[0])
+            basis = "local_window_coefficient_contribution"
+            scope = "single_window_model_contribution_not_clinical_localization"
         elif hasattr(classifier, "feature_importances_"):
             importance = np.asarray(classifier.feature_importances_)
+            basis = "global_feature_importance"
+            scope = "global_model_importance_not_this_detection"
         else:
             return []
         per_channel = importance.reshape(len(self.channel_names), -1).sum(axis=1)
         total = float(per_channel.sum())
         order = np.argsort(per_channel)[::-1][:5]
         return [
-            {"channel": self.channel_names[index], "relative_attribution": float(per_channel[index] / total) if total > 0 else None}
+            {
+                "channel": self.channel_names[index],
+                "relative_attribution": float(per_channel[index] / total) if total > 0 else None,
+                "attribution_basis": basis,
+                "explanation_scope": scope,
+            }
             for index in order
         ]
 
@@ -150,8 +167,13 @@ def fit_pipeline(X: FloatArray, y: np.ndarray, algorithm: str, seed: int, sample
         classifier = LogisticRegression(class_weight="balanced", max_iter=1500, random_state=seed, solver="lbfgs")
     elif algorithm == "random_forest":
         classifier = RandomForestClassifier(n_estimators=250, max_depth=12, min_samples_leaf=2, class_weight="balanced_subsample", random_state=seed, n_jobs=-1)
+    elif algorithm == "hist_gradient_boosting":
+        classifier = HistGradientBoostingClassifier(
+            max_iter=250, learning_rate=0.06, max_leaf_nodes=31,
+            class_weight="balanced", random_state=seed,
+        )
     else:
-        raise ValueError("Supported algorithms are logistic_regression and random_forest")
+        raise ValueError("Supported algorithms are logistic_regression, random_forest, hist_gradient_boosting")
     pipeline = Pipeline([("scaler", StandardScaler()), ("classifier", classifier)])
     pipeline.fit(X, y, classifier__sample_weight=sample_weight)
     return pipeline

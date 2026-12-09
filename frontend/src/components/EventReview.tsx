@@ -63,7 +63,10 @@ function EventCard({ ev, threshold, onChanged }: { ev: EventInfo; threshold: num
           <p className="mb-1 text-xs text-slate-400">Model score trace (dashed = threshold {fmt(threshold, 2)})</p>
           <Sparkline values={ev.score_trace} threshold={threshold} />
           <p className="mt-2 text-xs text-slate-400">
-            Top contributing channels (model attribution, not localization):{" "}
+            Top contributing channels (model attribution, not localization
+            {ev.contributing_channels?.[0]?.attribution_basis === "global_feature_importance"
+              ? "; random-forest values are global model importance, not an explanation of this detection"
+              : ""}):{" "}
             {ev.contributing_channels?.length
               ? ev.contributing_channels.map((c) => `${c.channel} ${c.relative_attribution == null ? "" : fmt(c.relative_attribution, 2)}`).join(", ")
               : "n/a"}

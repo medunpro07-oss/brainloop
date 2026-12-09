@@ -90,3 +90,20 @@ def test_streaming_sparse_windows_same_run_bl002():
     streamed = _streamed(config, starts, ends, scores)
     assert _tuples(streamed) == _tuples(scores_to_events(starts, ends, scores, config))
     assert streamed[0]["start_time"] == 2 and streamed[0]["end_time"] == 9
+
+
+def test_duplicate_aware_and_emission_latency_metrics_bl008():
+    config = EvaluationConfig(preictal_tolerance_seconds=2, postictal_tolerance_seconds=3, merge_gap_seconds=90, split_long_events_seconds=300)
+    predicted = [
+        {"start_time": 11, "end_time": 14, "detection_time": 13},
+        {"start_time": 12, "end_time": 15, "detection_time": 14},  # duplicate detection of same reference
+        {"start_time": 50, "end_time": 52, "detection_time": 51},
+    ]
+    metrics = event_metrics(predicted, [(10, 15)], duration_seconds=3600, config=config)
+    assert metrics["duplicate_predictions"] == 1
+    assert metrics["references_with_multiple_predictions"] == 1
+    # Emission latency uses detection_time (13), NOT predicted start (11):
+    # 13 - reference onset 10 = 3 s. Onset offset (retrospective) would be 1 s.
+    assert metrics["median_emission_latency_seconds"] == 3
+    assert metrics["median_onset_offset_seconds"] == 1
+    assert metrics["evaluated_seconds"] == 3600

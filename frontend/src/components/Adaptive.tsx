@@ -167,7 +167,7 @@ export default function Adaptive({ recordings, models, refreshKey, onChanged }: 
                     <thead className="text-xs uppercase text-slate-500">
                       <tr>
                         <th className="py-1 pr-3">Model</th><th className="pr-3">Window sens.</th><th className="pr-3">Window spec.</th>
-                        <th className="pr-3">AUPRC</th><th className="pr-3">Event sens.</th><th className="pr-3">Event prec.</th>
+                        <th className="pr-3">AUPRC</th><th className="pr-3">Event sens.</th><th className="pr-3">Strict event sens.</th><th className="pr-3">Event prec.</th>
                         <th className="pr-3">FA/hour</th><th className="pr-3">Pred/ref events</th><th>Latency med.</th>
                       </tr>
                     </thead>
@@ -179,6 +179,7 @@ export default function Adaptive({ recordings, models, refreshKey, onChanged }: 
                           <td className="pr-3"><MetricCell v={ev!.metrics.window_specificity} /></td>
                           <td className="pr-3"><MetricCell v={ev!.metrics.auprc} /></td>
                           <td className="pr-3"><MetricCell v={ev!.metrics.event_sensitivity} /></td>
+                          <td className="pr-3"><MetricCell v={ev!.metrics.strict_event_sensitivity} /></td>
                           <td className="pr-3"><MetricCell v={ev!.metrics.event_precision} /></td>
                           <td className="pr-3"><MetricCell v={ev!.metrics.false_alarms_per_hour} /></td>
                           <td className="pr-3">{String(ev!.metrics.predicted_events ?? "n/a")} / {String(ev!.metrics.reference_events ?? "n/a")}</td>
@@ -192,6 +193,7 @@ export default function Adaptive({ recordings, models, refreshKey, onChanged }: 
                   Reference annotations: {String(baseline?.metrics ? "" : "")}
                   {evaluations.find((e) => e.recording_id === recording)?.partition ?? ""}
                   {" · "}scores are uncalibrated; specificity is window-level (no event-level TN count exists in continuous streams).
+                  {" · "}strict = zero-tolerance temporal overlap (no pre/post tolerance, no reference merging); emission latency is reported in the metrics JSON.
                 </p>
               </div>
             ))}

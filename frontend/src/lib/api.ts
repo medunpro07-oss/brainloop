@@ -66,7 +66,7 @@ export type EventInfo = {
   mean_model_score: number;
   score_trace: number[];
   quality: { status?: string; flagged_channels?: number[] };
-  contributing_channels: { channel: string; relative_attribution: number | null }[];
+  contributing_channels: { channel: string; relative_attribution: number | null; attribution_basis?: string; explanation_scope?: string }[];
   review_status: string;
   latest_feedback: string | null;
   annotations: AnnotationInfo[];

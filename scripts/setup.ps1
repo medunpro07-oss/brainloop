@@ -5,16 +5,30 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 function Find-Python {
-  # Prefer an explicit venv we are about to create; otherwise locate a suitable interpreter.
-  $py = Get-Command py -ErrorAction SilentlyContinue
-  if ($py) {
-    foreach ($v in @("3.12", "3.11", "3.13", "3.14")) {
-      $out = & py -$v -c "import sys; print(sys.version_info.major * 100 + sys.version_info.minor)" 2>$null
-      if ($LASTEXITCODE -eq 0 -and [int]$out -ge 311) { return @("py", "-$v") }
+  # Locate a Python >= 3.11 without probing uninstalled versions:
+  # probing `py -3.x` for missing runtimes writes to stderr, which PowerShell 5.1
+  # turns into a terminating error under $ErrorActionPreference=Stop.
+  $old = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    $python = Get-Command python -ErrorAction SilentlyContinue
+    if ($python) {
+      $v = & python -c "import sys; print(sys.version_info.major*100+sys.version_info.minor)" 2>$null
+      if ($LASTEXITCODE -eq 0 -and $v -and [int]$v -ge 311) { return @("python") }
     }
-  }
-  $python = Get-Command python -ErrorAction SilentlyContinue
-  if ($python) { return @("python") }
+    $py = Get-Command py -ErrorAction SilentlyContinue
+    if ($py) {
+      $list = (& py -0p 2>$null) -join "`n"
+      foreach ($pref in @("3.12", "3.13", "3.11", "3.14", "3.15")) {
+        foreach ($line in ($list -split "`n")) {
+          if ($line -match [regex]::Escape($pref)) {
+            $path = ($line.Trim() -split "\s+")[-1]
+            if ($path -and (Test-Path $path)) { return @($path) }
+          }
+        }
+      }
+    }
+  } finally { $ErrorActionPreference = $old }
   throw "No Python 3.11+ found. Install Python from python.org (tick 'Add to PATH') and re-run."
 }
 

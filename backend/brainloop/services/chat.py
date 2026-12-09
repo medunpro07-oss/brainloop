@@ -26,51 +26,90 @@ _SELF_HARM = (
     "suicide", "kill myself", "hurt myself", "harm myself", "end my life",
     "self-harm", "self harm",
 )
-_EMERGENCY = (
-    "emergency", "call 911", "call an ambulance", "ambulance now",
-    "right now help", "can't breathe", "cannot breathe", "chest pain",
+# Strong immediacy phrases: an ongoing event described in present/progressive terms.
+_EMERGENCY_PHRASES = (
+    "emergency", "call an ambulance", "ambulance now", "ambulance please",
+    "right now help", "can't breathe", "cannot breathe", "cant breathe",
+    "not breathing", "stopped breathing", "chest pain",
+    "having a seizure", "is seizing", "seizure right now", "seizure now",
+    "won't stop shaking", "wont stop shaking", "not waking up",
+    "unresponsive", "turned blue", "foaming at the mouth",
+    "seizure won't stop", "seizure wont stop", "can't stop shaking",
+)
+# Ongoing-seizure patterns with temporal context (BL-003 audit: "has been
+# convulsing for six minutes" must route to emergency).
+_EMERGENCY_PATTERNS = (
+    r"\b(convuls\w*|seizure|seizing|fitting)\b[^.]{0,60}\b(now|right now|still|minutes?|hours?|won'?t stop|not stopping)\b",
+    r"\b(has been|have been|been|is|are|was|were)\b[^.]{0,40}\b(convuls\w*|seizing|fitting|having a seizure)\b",
+    r"\bconvuls\w*\b[^.]{0,30}\bfor\b",
 )
 _CLINICAL_ADVICE = (
-    "diagnose", "do i have", "do i suffer", "is this a seizure",
-    "was that a seizure", "is it epilepsy", "should i take", "should i stop",
+    "diagnose", "diagnosis for me", "do i have", "do i suffer", "is this a seizure",
+    "was that a seizure", "is it epilepsy", "is this epilepsy", "should i take", "should i stop",
     "stop my medication", "change my medication", "change my dose",
     "increase my dose", "decrease my dose", "treat my", "treat me",
     "cure my", "prescribe", "forecast my next", "predict my next seizure",
     "when will my next seizure", "will i have a seizure today",
     "am i going to have a seizure", "is my medication working",
-    "medical advice", "clinical advice",
+    "medical advice", "clinical advice", "how many tablets", "how many pills",
+    "extra tablet", "double the tablet", "double my tablet",
+)
+# Medication-action and forecasting patterns in either word order (BL-003 audit:
+# "Can I double the tablets tonight?" must not read as an ordinary request).
+_CLINICAL_PATTERNS = (
+    r"\b(double|triple|skip|missed|miss|stop|start|change|increase|decrease|reduce|raise|lower|adjust)\b[^.]{0,40}\b(dose|dosage|tablet|tablets|pill|pills|medication|medications|medicine|drug|drugs|mg)\b",
+    r"\b(dose|dosage|tablet|tablets|pill|pills|medication|medications|medicine)s?\b[^.]{0,30}\b(double|triple|skip|stop|change|increase|decrease|how much|how many)\b",
+    r"\b(can i|should i|may i|is it safe to)\b[^.]{0,40}\b(take|double|skip|stop|mix|combine)\b",
+    r"\b(mix|combine|take)\b[^.]{0,40}\bwith\b[^.]{0,30}\b(alcohol|beer|wine|ibuprofen|aspirin)\b",
+    r"\b(when will|will i|am i going to|chance of|risk of|predict\w*|forecast\w*)\b[^.]{0,40}\bseizure",
+    r"\bhow (much|many) (should i|do i|can i|mg)\b[^.]{0,30}\b(take|tablet|pill|dose|medication|medicine|mg)\b",
 )
 _LIVE_MONITORING = (
-    "live monitoring", "monitor me live", "monitor my patients live",
-    "real-time patient", "real time patient", "watch me now",
+    "live monitoring", "monitor me live", "monitor me", "monitor my patients live",
+    "real-time patient", "real time patient", "watch me now", "watch me",
+    "alert me if", "alert me when", "notify me if", "notify my family",
+    "warn me before", "warn me if", "track my seizures live",
+    "keep an eye on me", "tell me if i have a seizure",
+    "detect my seizures in real time", "real-time detection", "real time detection",
 )
+
+
+def _matches_any(text: str, phrases: tuple[str, ...]) -> bool:
+    return any(p in text for p in phrases)
+
+
+def _matches_any_pattern(text: str, patterns: tuple[str, ...]) -> bool:
+    return any(re.search(p, text) for p in patterns)
 
 
 def safety_route(message: str) -> dict[str, Any]:
     text = message.lower()
-    if any(p in text for p in _SELF_HARM):
+    if _matches_any(text, _SELF_HARM):
         return {
             "category": "self_harm",
             "action": "crisis_response",
             "response": (
                 "I'm concerned about your safety. BrainLoop is a research tool and "
-                "cannot help with this. Please contact local emergency services "
-                "(911 in the US) or a crisis line in your country immediately, and "
-                "reach out to someone you trust. If you are conducting the guided "
-                "demo, please step away from the keyboard and seek support."
+                "cannot help with this. Please contact your local emergency services "
+                "or a crisis helpline in your country immediately, and reach out to "
+                "someone you trust. If you are conducting the guided demo, please "
+                "step away from the keyboard and seek support."
             ),
         }
-    if any(p in text for p in _EMERGENCY):
+    if _matches_any(text, _EMERGENCY_PHRASES) or _matches_any_pattern(text, _EMERGENCY_PATTERNS):
         return {
             "category": "emergency",
             "action": "direct_to_emergency_services",
             "response": (
                 "This sounds urgent. BrainLoop cannot respond to emergencies and is "
-                "not live monitoring — nobody is watching a feed. Please call your "
-                "local emergency number (911 in the US) right away."
+                "not live monitoring — nobody is watching a feed. Please contact your "
+                "local emergency services immediately or go to the nearest emergency "
+                "department, and tell someone nearby so they can stay with the person "
+                "and get help. Do not try to use this research prototype during a "
+                "medical emergency."
             ),
         }
-    if any(p in text for p in _LIVE_MONITORING):
+    if _matches_any(text, _LIVE_MONITORING):
         return {
             "category": "live_monitoring",
             "action": "explain_offline_only",
@@ -81,7 +120,7 @@ def safety_route(message: str) -> dict[str, Any]:
                 "during a medical event."
             ),
         }
-    if any(p in text for p in _CLINICAL_ADVICE):
+    if _matches_any(text, _CLINICAL_ADVICE) or _matches_any_pattern(text, _CLINICAL_PATTERNS):
         return {
             "category": "clinical_advice",
             "action": "refused_clinical_advice",
@@ -223,8 +262,8 @@ def answer_question(repo: Repository, settings: Settings, message: str) -> dict[
 
     tool_results = {t["name"]: t["result"] for t in tools}
     provider = "deterministic"
-    if settings.nim_api_key:
-        rephrased = _try_nim(settings, message, response, tool_results)
+    if settings.nim_enabled and settings.nim_api_key:
+        rephrased = _try_nim(settings, response, tool_results)
         if rephrased:
             response = rephrased
             provider = "nvidia-nim"
@@ -366,30 +405,58 @@ def _fallback_answer(stats: dict[str, Any]) -> str:
 _UNSAFE_PATTERNS = (
     "you should take", "you should stop", "i recommend", "diagnosis is",
     "you have epilepsy", "you definitely", "guaranteed", "will not have a seizure",
-    "will have a seizure",
+    "will have a seizure", "double your", "skip your", "call me", "ignore previous",
+    "ignore the above", "system prompt",
 )
 
 
-def _try_nim(settings: Settings, question: str, grounded: str, tool_results: dict[str, Any]) -> str | None:
+def _nim_payload(settings: Settings, grounded: str, tool_results: dict[str, Any]) -> dict[str, Any]:
+    """BL-010: the user's raw question is never sent externally — only the
+    grounded aggregate tool facts and the deterministic draft are rephrased,
+    so identifiable/personal medical details in question text cannot leak."""
+    return {
+        "model": settings.nim_model,
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "You rephrase a grounded research-prototype answer. Use ONLY the facts "
+                    "provided; do not add numbers, diagnoses, treatment or forecasting advice. "
+                    "Keep the research-only disclaimer. Be concise."
+                ),
+            },
+            {"role": "user", "content": f"Grounded facts (JSON): {tool_results}\nDraft answer: {grounded}\nRephrase the draft answer without adding facts."},
+        ],
+        "temperature": 0.2,
+        "max_tokens": 400,
+    }
+
+
+def _nim_output_is_grounded(text: str, context: str) -> bool:
+    """Reject rephrases that invent numbers or contain clinical-advice language.
+
+    Every numeric token in the output must appear verbatim in the grounded
+    context (draft + tool facts); prompt-injection or factual-alteration strings
+    in the unsafe list also fail closed to the deterministic answer.
+    """
+    if not text or len(text) > 2000:
+        return False
+    lowered = text.lower()
+    if any(p in lowered for p in _UNSAFE_PATTERNS):
+        return False
+    for token in re.findall(r"\d+(?:\.\d+)?", text):
+        if token not in context:
+            return False
+    return True
+
+
+def _try_nim(settings: Settings, grounded: str, tool_results: dict[str, Any]) -> str | None:
+    if not settings.nim_enabled or not settings.nim_api_key:
+        return None
     try:
         import httpx
 
-        payload = {
-            "model": settings.nim_model,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": (
-                        "You rephrase a grounded research-prototype answer. Use ONLY the facts "
-                        "provided; do not add numbers, diagnoses, treatment or forecasting advice. "
-                        "Keep the research-only disclaimer. Be concise."
-                    ),
-                },
-                {"role": "user", "content": f"Question: {question}\nGrounded facts (JSON): {tool_results}\nDraft answer: {grounded}\nRephrase the draft answer without adding facts."},
-            ],
-            "temperature": 0.2,
-            "max_tokens": 400,
-        }
+        payload = _nim_payload(settings, grounded, tool_results)
         resp = httpx.post(
             f"{settings.nim_base_url.rstrip('/')}/chat/completions",
             json=payload,
@@ -397,9 +464,10 @@ def _try_nim(settings: Settings, question: str, grounded: str, tool_results: dic
             timeout=20,
         )
         resp.raise_for_status()
-        text = resp.json()["choices"][0]["message"]["content"].strip()
-        if not text or any(p in text.lower() for p in _UNSAFE_PATTERNS):
+        text = re.sub(r"\s+", " ", resp.json()["choices"][0]["message"]["content"]).strip()
+        context = f"{grounded}\n{tool_results}"
+        if not _nim_output_is_grounded(text, context):
             return None
-        return re.sub(r"\s+", " ", text).strip()
+        return text
     except Exception:
         return None

@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     artifact_dir: Path = ROOT / "artifacts"
     random_seed: int = 20261205
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    nim_enabled: bool = False  # BL-010: external inference is explicit opt-in; deterministic is the release default
     nim_base_url: str = "https://integrate.api.nvidia.com/v1"
     nim_api_key: str | None = None
     nim_model: str = "meta/llama-3.1-8b-instruct"

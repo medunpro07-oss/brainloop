@@ -20,6 +20,7 @@ export default function Adaptive({ recordings, models, refreshKey, onChanged }: 
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [gates, setGates] = useState<Record<string, { passed: boolean; reasons: string[] }>>({});
 
   const load = useCallback(async () => {
     try {
@@ -43,6 +44,19 @@ export default function Adaptive({ recordings, models, refreshKey, onChanged }: 
       );
       onChanged();
       await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const checkGate = async (id: string) => {
+    setBusy(`gate:${id}`);
+    setError(null);
+    try {
+      const g = await api.promotionGate(id);
+      setGates((prev) => ({ ...prev, [id]: g }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -138,11 +152,23 @@ export default function Adaptive({ recordings, models, refreshKey, onChanged }: 
                     <td className="pr-3">{fmt(m.threshold, 2)}</td>
                     <td className="pr-3 text-xs">{Array.isArray(m.training_config.train_subjects) ? (m.training_config.train_subjects as string[]).join(", ") : "n/a"}</td>
                     <td>
-                      {m.status !== "active" && (
-                        <button disabled={busy !== ""} onClick={() => promote(m.id)} className="rounded bg-slate-700 px-2 py-1 text-xs hover:bg-slate-600 disabled:opacity-50">
-                          {busy === `promote:${m.id}` ? "…" : m.kind === "personalized" ? "Promote (evaluated)" : "Promote / rollback"}
-                        </button>
-                      )}
+                      <div className="flex flex-col items-start gap-1">
+                        {m.kind === "personalized" && (
+                          <button disabled={busy !== ""} onClick={() => checkGate(m.id)} className="rounded bg-slate-800 px-2 py-1 text-xs hover:bg-slate-700 disabled:opacity-50">
+                            {busy === `gate:${m.id}` ? "Checking…" : "Check promotion gate"}
+                          </button>
+                        )}
+                        {m.status !== "active" && (
+                          <button disabled={busy !== ""} onClick={() => promote(m.id)} className="rounded bg-slate-700 px-2 py-1 text-xs hover:bg-slate-600 disabled:opacity-50">
+                            {busy === `promote:${m.id}` ? "…" : m.kind === "personalized" ? "Promote (gate applies)" : "Promote / rollback"}
+                          </button>
+                        )}
+                        {gates[m.id] && (
+                          <span className={`text-xs ${gates[m.id].passed ? "text-emerald-300" : "text-rose-300"}`}>
+                            Gate {gates[m.id].passed ? "PASSED" : "FAILED"}: {gates[m.id].reasons.join("; ") || "all criteria met on the primary recording"}
+                          </span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -150,7 +176,7 @@ export default function Adaptive({ recordings, models, refreshKey, onChanged }: 
             </table>
           </div>
         )}
-        <p className="mt-2 text-xs text-slate-500">A personalized model cannot be promoted until it has an evaluation. Promoting archives the previous active model in the same family (rollback = re-promote it).</p>
+        <p className="mt-2 text-xs text-slate-500">Promotion of a personalized candidate requires the BL-005 gate (partition evidence, identical primary recording vs parent, no sensitivity degradation, no added false alarms). Promoting archives the previous active model in the same family (rollback = re-promote it).</p>
       </div>
 
       <div className="rounded-xl border border-slate-700 bg-slate-900 p-4">

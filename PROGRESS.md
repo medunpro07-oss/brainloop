@@ -1,56 +1,50 @@
 # PROGRESS.md
 
-Last updated: 2026-12-09
+Last updated: 2026-12-10
 
 ## Current status
 
-BrainLoop v0.1 is **complete as a local research prototype** (Phases I–V of
-`MISSION.md` executed and verified — see `TEST_REPORT.md` for evidence). No
-clinical claim is made anywhere; synthetic demo data is visibly labeled.
+**BrainLoop v1.0 (Operation CORTEX FINAL) complete.** Hackathon-demo GO;
+clinical NO-GO (research prototype, see `LIMITATIONS.md`). Evidence in
+`TEST_REPORT.md`; audit map in `AUDIT_RESOLUTION.md`.
 
-## Completed
+Git checkpoints: `a5c0a6d` v0.1 SYNAPSE → `2dec069` BL-002 → `2d97b1f`
+BL-001/004/005/006/009 → `1427b3b` BL-003/010 → `8386d0b` BL-007/008 →
+`0032c42` primary-endpoint gate + expanded evidence → v1.0 release commit.
 
-- [x] Reconnaissance, paper/Pioneer licensing analysis, CHB-MIT verification (`MISSION.md`, 2026-12-05).
-- [x] Scientific core (Kimi, 2026-12-05): EEG types/IO (EDF/CSV/CHB-MIT summaries), offline
-      preprocessing + quality flags, sliding-window features, deterministic synthetic generator,
-      selective SHA-256-verified CHB-MIT acquisition, baseline/event/metrics/adaptation modeling,
-      SQLAlchemy persistence + repository.
-- [x] Fixed latent environment blocker: SQLAlchemy 2.1.10 Cython modules are blocked by Windows
-      Application Control on this host → pinned `sqlalchemy>=2.0,<2.1` (2.0.59 installed; use
-      `python -m pip`, the venv `pip.exe` shim is also blocked).
-- [x] Fixed genuine-data bug: CHB-MIT EDFs expose `T8-P8` only as `T8-P8-0/-1`; added
-      `resolve_channel_names` in `eeg/io.py` + unit test.
-- [x] Services: demo seeding + demonstration feedback (`services/demo.py`), shared REST/WebSocket
-      replay with exactly-once event persistence (`services/replay.py`), BrainChat with typed
-      read-only tools + safety routing + optional NIM rephrasing (`services/chat.py`).
-- [x] FastAPI app (`/health`, stats/recordings/models/events/evaluations/replay/adaptation/
-      demo/chat/logs/activity, WS replay) and `brainloop` CLI (`cli.py`).
-- [x] Next.js frontend: Overview (guided demo), Monitoring (WS waveform/score replay),
-      Event Review (patient/clinician feedback), Adaptive (train/evaluate/promote/rollback),
-      BrainChat, Patient logs. Production build passes; headless-Chrome desktop+mobile smoke
-      passed (mobile overflow found and fixed).
-- [x] Clean-restart demo executed end-to-end with measured metrics (synthetic: baseline vs
-      personalized on untouched `synthetic_demo_evaluation`; candidate promoted manually).
-- [x] Real CHB-MIT subset acquired + verified (4 EDFs), subject-independent baseline run
-      (train chb01 → evaluate chb02; poor cross-subject metrics recorded honestly in
-      `artifacts/chbmit_baseline.json`), recordings + `chbmit-baseline-v1` registered in DB.
-- [x] Docs: `README.md`, `TEST_REPORT.md`, this file. Tests: **29 passed**.
+## Completed in CORTEX
 
-## Known limitations / next steps (not blockers for v0.1 scope)
+- [x] Baseline preserved (git checkpoint, 29 tests) before code changes.
+- [x] BL-002 streaming tracker rewritten (incremental, batch-equivalent).
+- [x] BL-001 centralized partition validation + audit-reproduction regression (400, no writes).
+- [x] BL-004 subject-filtered, clinician-authoritative feedback; uncertain excluded.
+- [x] BL-005 predeclared promotion gate on the primary recording (synthetic passes;
+      real chb02 candidate fails FA/h 8→13 and stays `candidate`).
+- [x] BL-006 content/annotation/config-hashed, verified feature caches.
+- [x] BL-003 safety routing (ongoing-seizure + medication-action patterns, no geo assumptions).
+- [x] BL-010 NIM explicit opt-in, no raw question sent, numeric grounding validation, deterministic fallback.
+- [x] BL-007 attribution basis labels; BL-008 strict/duplicate/emission-latency/prevalence metrics;
+      HistGradientBoosting added to `fit_pipeline`.
+- [x] BL-009 conflict-tolerant event/evaluation upserts (24-thread test).
+- [x] Expanded CHB-MIT: 7 subjects / 15 recordings SHA-verified; train chb01+chb04+chb05,
+      validation chb03+chb06, test chb02+chb10 (chb21 excluded — same person as chb01).
+      LR selected on validation only (F1 0.333); locked final test reported honestly
+      (sens. 1.000, precision 0.11–0.20, FA/h 6–15). Scripts in `scripts/`.
+- [x] Real-data personalization experiment (chb02, simulated annotation feedback):
+      primary endpoint worsened → gate rejected promotion; negative result retained.
+- [x] Clean-restart synthetic demo re-executed with gate; CHB registration re-run.
+- [x] Docs: README, TEST_REPORT, SCIENTIFIC_METHODS, MODEL_CARD, DATASET_MANIFEST,
+      LIMITATIONS, AUDIT_RESOLUTION, DEMO_GUIDE, HACKATHON_PITCH, PROGRESS.
+- [x] Final verification: 67 pytest passed, frontend production build, browser smoke,
+      source-only release ZIP verified (see TEST_REPORT §5 and release notes).
 
-- Real-data evidence is 2 subjects / 2 seizures — a pipeline smoke test, not a benchmark.
-  Larger subject-independent CHB-MIT evaluation would need the full selective-download +
-  feature-extraction time budget (~0.35 MB/s observed download speed).
-- Optional NIM path is implemented but untested without an API key.
-- No git repository exists in the workspace; consider `git init` + first commit.
-- `scripts/start.ps1` starts backend + frontend for convenience.
+## Resume notes for the next engineer
 
-## Resume notes for the next engineering agent
-
-- Read `MISSION.md` first. Do not copy Pioneer repository code (restrictive license).
-- Keep synthetic and real data visibly distinct; never present synthetic metrics as clinical.
-- Keep `sqlalchemy<2.1` pin on this host (Application Control blocks 2.1's `.pyd` files).
-- Feature caches live in `data/cache\`, artifacts in `artifacts\models\`, DB at
-  `data\brainloop.db` — all git-ignored runtime state; deleting them + `seed-demo` resets the demo.
-- Update this file after each verified milestone with commands used and exact results
-  (see `TEST_REPORT.md` format).
+- Read `MISSION.md`, then `AUDIT_RESOLUTION.md` before touching evaluation/promotion code —
+  partition validation and the primary-recording gate exist because of reproduced leakage.
+- Keep `sqlalchemy>=2.0,<2.1` on this host (Application Control blocks 2.1 `.pyd` files);
+  use `python -m pip`.
+- Runtime state (DB, caches, artifacts, `data/real` EDFs) is git-ignored; the release ZIP
+  is source+evidence only. Rebuild demo state with `brainloop seed-demo` (+
+  `scripts/register_chbmit_expanded.py` for real data if EDFs are present).
+- Never present synthetic metrics, simulated feedback, or quality flags as clinical evidence.

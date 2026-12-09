@@ -68,7 +68,7 @@ export default function Home() {
     <div className="mx-auto max-w-6xl px-4 pb-16">
       <header className="flex flex-wrap items-center gap-3 py-6">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">BrainLoop <span className="text-base font-normal text-slate-400">v0.1 · Operation SYNAPSE</span></h1>
+          <h1 className="text-2xl font-bold tracking-tight">BrainLoop <span className="text-base font-normal text-slate-400">v1.0 · Operation CORTEX FINAL</span></h1>
           <p className="text-sm text-slate-400">
             Local human-in-the-loop EEG seizure-<b>detection</b> research prototype (inspired by Goldblum et al., <i>Nature Medicine</i> 2026).
           </p>
@@ -211,7 +211,7 @@ export default function Home() {
       {tab === "logs" && <Logs refreshKey={refreshKey} />}
 
       <footer className="mt-10 border-t border-slate-800 pt-4 text-xs leading-relaxed text-slate-500">
-        BrainLoop v0.1 is a local research prototype. It is <b>not</b> a medical device and must never be used for
+        BrainLoop v1.0 is a local research prototype. It is <b>not</b> a medical device and must never be used for
         diagnosis, treatment, emergency response, seizure forecasting, implanted-device control, live patient
         monitoring, or monitoring unsuspecting people. Classifier scores are uncalibrated. Synthetic results
         validate software only — they are not physiological or clinical evidence.

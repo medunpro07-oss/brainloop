@@ -1,7 +1,11 @@
-# BrainLoop v0.1 — Operation SYNAPSE
+# BrainLoop v1.0 — Operation CORTEX FINAL (hackathon release)
 
 A local, human-in-the-loop EEG seizure-**detection** research prototype inspired by
 Goldblum et al., *Nature Medicine* (2026), DOI [10.1038/s41591-026-04680-4](https://doi.org/10.1038/s41591-026-04680-4).
+v1.0 adds the independent-audit remediation (BL-001…BL-010, see `AUDIT_RESOLUTION.md`),
+an expanded real-data CHB-MIT study (7 subjects, validation-locked final test), and a
+predeclared promotion gate. Start with `DEMO_GUIDE.md`; scientific definitions live in
+`SCIENTIFIC_METHODS.md`, model evidence in `MODEL_CARD.md`.
 
 > **Research only — not a medical device.** BrainLoop must never be used for diagnosis,
 > treatment, emergency response, seizure forecasting, implanted-device control, live
@@ -23,14 +27,18 @@ Goldblum et al., *Nature Medicine* (2026), DOI [10.1038/s41591-026-04680-4](http
 4. **Human feedback**: patient/clinician `yes` / `no` / `uncertain`. Only yes/no are weak
    training labels (patient weight 0.35, clinician 1.0); uncertain/unanswered are excluded.
 5. **Adaptation**: a personalized candidate retrains from representative baseline windows +
-   weighted feedback windows from *earlier* recordings only, then is compared with the
-   baseline on the **identical untouched future** recording. Promotion/rollback are manual,
-   audited actions; baseline artifacts are always retained.
+   weighted feedback windows from *earlier* recordings of the *same subject* only, then is
+   compared with the baseline on the **identical untouched future** recording. Partition
+   validation (BL-001) rejects leaky experiments before training; promotion requires the
+   predeclared BL-005 gate (no sensitivity degradation, no added false alarms on the
+   predeclared primary recording). Baseline artifacts are always retained for rollback.
+   Note: the real-data chb02 candidate **fails** this gate and is intentionally not promoted.
 6. **BrainChat**: read-only, retrieval-first Q&A over stored data via typed tools, with
-   safety routing that refuses/refuses-redirects emergency, self-harm, live-monitoring,
-   and diagnosis/treatment/medication/forecasting questions. An optional server-side
-   NVIDIA-NIM-compatible provider may rephrase grounded answers (never to override safety
-   or invent facts); the deterministic responder is the default.
+   safety routing that refuses/redirects emergency, self-harm, live-monitoring,
+   and diagnosis/treatment/medication/forecasting questions (no geographic emergency-number
+   assumptions). The deterministic local responder is the release default; an optional
+   NIM-compatible rephraser is explicit opt-in, never receives raw user questions, and its
+   output must pass numeric-grounding validation or the deterministic answer stands (BL-010).
 
 Real CHB-MIT recordings acquired locally (selective download, SHA-256 verified) are also
 registered and labeled as real research data — see `TEST_REPORT.md` for the
@@ -72,10 +80,15 @@ Overview tab → **Seed demo** → **Monitoring** (Play replay) → **Event revi
 brainloop init-db | seed-demo | train-baseline | status
 brainloop replay <recording_id> [--model-id ID]
 brainloop demo-feedback [--recording-id ID]        # synthetic recordings only
-brainloop train-personalized [--baseline-id ID] [--evaluation-recording-id ID]
-brainloop promote <model_id> [--reason TEXT]
+brainloop train-personalized [--baseline-id ID] [--evaluation-recording-id ID] [--evaluation-kind KIND]
+brainloop promotion-gate <model_id>                # BL-005 gate report (no side effects)
+brainloop promote <model_id> [--reason TEXT]       # personalized models must pass the gate
 brainloop serve [--host H] [--port P]
 ```
+
+Real-data reproduction: `scripts/chb_expanded_experiment.py` (expanded CHB-MIT study;
+needs EDFs under `data/real/chbmit`, see `DATASET_MANIFEST.md`), then
+`scripts/register_chbmit_expanded.py` to register recordings/models/evaluations in the DB.
 
 ## Architecture
 
@@ -83,8 +96,9 @@ brainloop serve [--host H] [--port P]
 backend/brainloop/
   eeg/          types, preprocessing (offline zero-phase), features, EDF/CSV/CHB-MIT io,
                 synthetic generator, selective CHB-MIT acquisition (dataset.py)
-  modeling/     baseline (versioned joblib artifacts), events (persistence/merge/tracker),
-                metrics (window + SzCORE-inspired event metrics), adaptation
+  modeling/     baseline (versioned joblib artifacts; LR/RF/HistGB), events (incremental
+                streaming tracker ≡ batch), metrics (tolerant + strict + duplicate/emission
+                diagnostics), validation (BL-001 partitions + BL-005 gate), adaptation
   persistence/  SQLAlchemy models + typed Repository (the only DB access path)
   services/     replay (REST + WS shared path), demo seeding/feedback, chat (tools + safety)
   api/          FastAPI app: /health, /api/{stats,recordings,models,events,evaluations,
@@ -117,5 +131,7 @@ $env:PYTHONPATH = "backend"   # not needed when run via pyproject pytest config
 cd frontend; npm run build
 ```
 
-See `TEST_REPORT.md` for the recorded evidence from the 2026-12-09 verification run
-and `PROGRESS.md` for project status.
+See `TEST_REPORT.md` for the recorded v1.0 evidence, `AUDIT_RESOLUTION.md` for the
+BL-001…BL-010 remediation map, and `PROGRESS.md` for project status. Other release docs:
+`SCIENTIFIC_METHODS.md`, `MODEL_CARD.md`, `DATASET_MANIFEST.md`, `LIMITATIONS.md`,
+`DEMO_GUIDE.md`, `HACKATHON_PITCH.md`.

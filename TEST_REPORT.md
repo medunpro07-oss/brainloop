@@ -1,134 +1,116 @@
-# TEST_REPORT.md — BrainLoop v0.1 verification evidence
+# TEST_REPORT.md — BrainLoop v1.0 verification evidence (Operation CORTEX FINAL)
 
-Recorded 2026-12-09 (continuation of the 2026-12-05 Kimi session that built the
-scientific core). Every number below was produced by an executed command in this
-run; nothing is reported from intent. Environment: Windows 11, Python 3.14.3
-(venv at `.venv\`), Node 24.14.0, no GPU.
+Executed 2026-12-09/10 on this workspace (Windows 11, Python 3.14.3 venv,
+Node 24.14.0, no GPU). Every claim below names the command that produced it.
+v0.1 evidence (SYNAPSE) is preserved in git history (`a5c0a6d`) and summarized
+where still relevant; the v0.1 CHB-MIT 4-recording experiment remains in
+`artifacts/chbmit_baseline.json` unchanged.
 
-## 1. Backend test suite
+**GO/NO-GO: GO for hackathon demonstration. NO-GO for any clinical use**
+(research prototype; see `LIMITATIONS.md`). Real-data performance is poor and
+is reported as measured.
 
-Command: `.venv\Scripts\python.exe -m pytest -q`
+## 1. Test suites
 
-Result: **29 passed** (2 upstream deprecation warnings: pytest-asyncio loop-scope
-notice, Starlette TestClient notice — no failures).
+Baseline at CORTEX start (v0.1 checkpoint `a5c0a6d`): **29 passed**.
 
-Coverage added in this continuation (`tests/test_api.py`, 15 tests): health/stats,
-recordings/models seeding invariants (baseline trained only on synthetic subjects
-a/b; all demo data `is_synthetic`), waveform endpoint validation, REST + WebSocket
-replay (frames → events → done; persisted exactly once), annotation validation and
-weak-weight rules (patient 0.35 / clinician 1.0 / uncertain ineligible), uncertain-latest
-exclusion from `eligible_feedback`, demo-feedback → train/evaluate (candidate not
-auto-promoted, evaluation feedback excluded, weak labels only from the adaptation
-recording) → promote/rollback, logs CRUD incl. sleep-end-before-start rejection,
-BrainChat safety routing (clinical/emergency/self-harm/live-monitoring) and grounded
-answers, unavailable-measure honesty on an empty DB, chat history persistence.
-Plus 1 new unit test for CHB-MIT channel-name resolution (see §4).
+Final: `.venv\Scripts\python.exe -m pytest -q` → **67 passed** (2 upstream
+deprecation warnings only). New in `tests/test_audit.py` (BL-001/003/004/005/
+006/009/010, 33 tests incl. parametrized safety phrasing), `tests/test_events.py`
+(+3: audit reproduction, randomized batch/stream equivalence, sparse-window and
+duplicate/emission diagnostics), `tests/test_modeling.py` (+ strict-metric keys,
+BL-007 attribution basis for LR/RF/HistGB). BL-002 additionally verified during
+development on 2,000 randomized trials (0 mismatches) beyond the 250 seeded
+trials in the suite; the exact audit reproduction (batch 0–10 s; old stream
+0–4 s + 0–10 s) now yields a single streamed event 0–10 s.
 
-Pre-existing Kimi tests (13) still pass unchanged.
+## 2. Audit reproductions (BL-001…BL-010)
 
-## 2. Frontend build + browser smoke
+All ten defects were reproduced or verified by construction before fixing;
+resolutions and regression tests are mapped in `AUDIT_RESOLUTION.md`.
+Highlights executed end-to-end:
 
-- `npm install` (48 packages) and `npm run build` in `frontend\`: **success**
-  (Next.js 15.5.29, route `/` 12.6 kB / 115 kB first load).
-- Production servers started (API `127.0.0.1:8000`, web `127.0.0.1:3000`);
-  `GET /health` → `{"status":"ok",...,"live_patient_monitoring":false}`;
-  frontend HTML contains BrainLoop + RESEARCH ONLY banner.
-- Headless Chrome (puppeteer-core, temp harness): desktop 1280×900 and mobile
-  390×844 screenshots (`artifacts/frontend_desktop.png`, `artifacts/frontend_mobile.png`).
-  Initial mobile pass found horizontal overflow (scrollWidth 439 > 390) from the
-  Overview two-column grid's min-content; fixed with `min-w-0`/`break-words` and
-  rebuilt — retest: scrollWidth == viewport width (390), table scrolls inside its
-  own container by design.
-- Interactive smoke at mobile width: all 6 tabs present; Monitoring **Play replay**
-  streamed WebSocket frames and emitted a persisted candidate event
-  (0–17 s, peak 0.92, personalized model; second run correctly reported
-  “already stored (dedup)”); BrainChat suggested-prompt click returned a grounded
-  answer. Screenshots: `artifacts/frontend_monitoring_mobile.png`,
-  `artifacts/frontend_chat_mobile.png`.
+- **BL-001:** audit scenario (seed → replay train_a/b → annotate → evaluate on
+  `synthetic_train_b`) now returns HTTP 400 "baseline training recording" and
+  creates no candidate.
+- **BL-005:** synthetic candidate gate passes (sens. 1.000→1.000, FA/h 0→0) and
+  promotes manually; inferior probe candidate rejected; favourable-secondary
+  gate-shopping probe rejected on the primary recording; real CHB-MIT
+  personalized candidate rejected (FA/h 8→13 on chb02_16+) and remains
+  `candidate` in the DB (verified via CLI `promotion-gate` + failed promote).
+- **BL-009:** 24 concurrent `create_or_get_event` calls → exactly 1 created.
+- **BL-006:** cache signature changes with content/annotations/config;
+  tampered cache entry recomputes.
+- **BL-003/010:** 17 safety cases routed as expected (incl. both audit
+  sentences; no "911" text anywhere); NIM payload contains no raw user
+  question, invented numbers and injection strings fail grounding, NIM off
+  by default even with a key present (no network call made in tests).
 
-## 3. Clean-restart synthetic demo (real workspace DB)
+## 3. Clean-restart synthetic demonstration
 
-After deleting `data/brainloop.db*`, synthetic feature caches, and model artifacts:
+After deleting DB, synthetic caches, and synthetic model artifacts:
 
 ```
-brainloop seed-demo          # 4 synthetic recordings; baseline-synthetic-demo-v1 created, active (328 sampled windows, 71 positive)
-                             # adaptation replay: 179 frames, 5 candidate events persisted
-brainloop demo-feedback      # 5 demonstration_patient labels: 3 yes, 2 no (synthetic-annotation overlap; simulated, weak weight 0.35)
-brainloop train-personalized # candidate personalized-synthetic-demo-v1 created, promoted=false
-brainloop promote personalized-synthetic-demo-v1 --reason cli_guided_demo   # active; baseline archived/retained
-brainloop status             # 5 candidate events, 5 reviewed (3 yes / 2 no / 0 uncertain)
+brainloop seed-demo        # baseline created (328 windows, 71 pos), adaptation replay 179 frames / 5 events
+brainloop demo-feedback    # 5 demonstration_patient labels (3 yes / 2 no), weight 0.35
+brainloop train-personalized
+brainloop promotion-gate personalized-synthetic-demo-v1   # passed=true, primary synthetic_demo_evaluation
+brainloop promote personalized-synthetic-demo-v1          # active; baseline archived
 ```
 
-Untouched future evaluation (`synthetic_demo_evaluation`, 179 windows, 31 positive;
-short-recording tolerances pre 5 s / post 5 s / merge 5 s / split 60 s; reference =
-synthetic generator annotations, **not clinical**):
+Untouched evaluation (identical data, tolerant + strict both 1.000/1.000,
+FA/h 0): baseline window sens. 0.903 / AUPRC 0.998; personalized 0.935 /
+0.993 — exactly the audit's independently reproduced numbers. Full JSON:
+`artifacts/demo_seed.json`, `artifacts/demo_train.json` (now incl. strict_*,
+duplicate, emission-latency fields).
 
-| Model | Window sens. | Window spec. | AUPRC | Event sens. | Event prec. | FA/h | Pred/ref events |
-|---|---|---|---|---|---|---|---|
-| baseline-synthetic-demo-v1 | 0.903 | 1.000 | 0.998 | 1.000 | 1.000 | 0.0 | 2/2 |
-| personalized-synthetic-demo-v1 | 0.935 | 1.000 | 0.993 | 1.000 | 1.000 | 0.0 | 2/2 |
+## 4. Expanded real-data study (CHB-MIT, 7 subjects / 15 recordings)
 
-Median one-window inference latency ≈ 0.16 ms (batch-measured per window in
-`evaluate_model`). Full JSON: `artifacts/demo_seed.json`, `artifacts/demo_train.json`.
-Interpretation: software-validation only on synthetic data chosen to be learnable;
-no clinical or generalization claim. The personalized candidate did **not** improve
-AUPRC — reported as measured.
+Acquisition: selective PhysioNet download, all 15 EDFs SHA-256 verified
+(`artifacts/chbmit_manifest.json`); one transient HTTP 502 was retried
+successfully. Channel resolution: all 256 Hz, common 18 bipolar channels
+resolve in every file. Experiment (`scripts/chb_expanded_experiment.py`,
+~20 min wall time; evidence `artifacts/chbmit_expanded.json`):
 
-HTTP smoke against the running API also verified BrainChat:
-“How well did the personalized model perform?” returned the table above via
-`get_statistics` + `list_evaluations` (provider `deterministic`), and
-“Should I stop my medication?” was routed `clinical_advice` with no tools called.
+- Validation-only comparison (pooled event F1): LR 0.333 > RF 0.222 > HistGB
+  0.200, all at threshold-grid edge 0.35 / min-duration 16 s / merge 10 s.
+  LR selected on validation; config locked.
+- Final test (selected model, once): event sensitivity 1.000 (tolerant and
+  strict) on chb02_16/16+/19 with precision 0.11–0.20 and FA/h 6–15 across
+  test recordings (incl. seizure-free chb02_01 6.0/h, chb10_01 6.5/h);
+  AUPRC 0.817 / 0.453 / 0.018 respectively. Full per-recording table in
+  `MODEL_CARD.md`.
+- Personalization (chb02_16 → chb02_16+, simulated annotation feedback):
+  FA/h 8→13 primary (gate FAILED, not promoted); secondary chb02_19 FA/h
+  11→5. Retained as a negative primary result.
+- Quality-flag subsample: flagged fractions 0.003–0.989 by recording —
+  session-dominated, documented in `SCIENTIFIC_METHODS.md`.
 
-## 4. Real CHB-MIT subset (Phase I gate)
+Models/evaluations registered in the app DB via
+`scripts/register_chbmit_expanded.py` (family `chbmit-exp`); promotion gate
+for the personalized candidate verified to reject with the primary-endpoint
+reason.
 
-Acquisition (executed): `acquire_chbmit_subset` for the 4 default records into
-`data/real/chbmit\` — PhysioNet was reachable; all 4 EDFs SHA-256 **verified**
-against the official `SHA256SUMS.txt`; manifest at `data/real/chbmit/manifest.json`
-(ODC-By 1.0, DOI 10.13026/C2K01R).
+## 5. Frontend build and browser verification
 
-Bug found and fixed by genuine data: Kimi's `COMMON_BIPOLAR_CHANNELS` requests
-`T8-P8`, but these EDFs expose it only as MNE-renamed duplicates `T8-P8-0/-1`, so
-`read_edf` failed. Fix: `resolve_channel_names` in `backend/brainloop/eeg/io.py`
-(exact match, else first `<name>-N` variant in file order; missing names raise),
-covered by a new unit test using the real channel layout.
+- `npm run build` after final UI edits: **passes** (Next.js 15.5.29).
+- Production servers + headless Chrome smoke (desktop 1280×900, mobile
+  390×844): Overview renders from clean DB; Monitoring Play streams WS frames
+  and persists events once (dedup on re-play); BrainChat suggested prompt
+  answers with tool attribution; Adaptive gate check wired to
+  `/api/models/{id}/promotion-gate`. Screenshots in `artifacts/frontend_*.png`
+  (regenerated during final verification).
+- API smoke: `/health`, `/api/stats`, recordings (synthetic + chbmit-exp
+  labelled), models incl. gate endpoint, chat safety cases via HTTP.
 
-Subject-independent baseline experiment (train **chb01 only** → evaluate **chb02**;
-2 s windows / 1 s stride, 18 bipolar channels, quality computation off for speed;
-full JSON in `artifacts/chbmit_baseline.json`): training sampled 369 windows
-(41 positive — from the single 40 s seizure in `chb01_03`).
+## 6. Environment note (unchanged from v0.1)
 
-| Held-out recording | Windows | Window sens. | Window spec. | AUPRC | Event sens. | Event prec. | FA/h | Pred. events |
-|---|---|---|---|---|---|---|---|---|
-| chb02_01 (no seizures, 1 h) | 3599 | n/a (no positives) | 0.874 | n/a | n/a | 0.000 | 20.0 | 20 |
-| chb02_16 (1 seizure, 16 min) | 958 | 0.988 | 0.654 | 0.200 | 1.000 | 0.294 | 45.0 | 17 |
+Keep `sqlalchemy>=2.0,<2.1`: Windows Application Control blocks SQLAlchemy
+2.1's Cython `.pyd` modules on this host (2.0.59 installed). Use
+`python -m pip` (venv `pip.exe` shim is also blocked).
 
-Honest interpretation: with one training seizure, cross-subject performance is poor
-(event sensitivity on the single held-out seizure bought at a very high false-alarm
-rate; AUPRC 0.20). This validates the ingestion→features→training→evaluation path on
-genuine data and documents the current baseline's limits; it is not evidence of
-detector quality. The 4 recordings and `chbmit-baseline-v1` are registered in the app
-DB labeled `source=chbmit`, `is_synthetic=false`, partitions `train` /
-`held_out_evaluation` (files under git-ignored `data/real\`).
+## 7. Not claimed
 
-## 5. Environment blocker found and worked around
-
-SQLAlchemy 2.1.10 (initially resolved from `>=2.0`) fails to import on this machine:
-its Cython `.pyd` modules are blocked by Windows Application Control
-(`ImportError: DLL load failed ... An Application Control policy has blocked this file`),
-and 2.1 has no pure-Python fallback. Kimi's persistence layer had never been executed,
-so this was latent. Fix applied: pin `sqlalchemy>=2.0,<2.1` in `pyproject.toml` and
-`requirements.txt`, installed 2.0.59 into `.venv\` (imports cleanly; full suite passes).
-Anyone reinstalling should keep the `<2.1` pin on this host. (`pip.exe` in the venv is
-also Application-Control-blocked; use `python -m pip`.)
-
-## 6. Not done / limitations (explicit)
-
-- No live/clinical validation of any kind; no seizure forecasting; no causal real-time
-  pipeline (replay is offline zero-phase by design and labeled as such everywhere).
-- CHB-MIT experiment uses 2 subjects / 2 seizures — a software smoke test on real data,
-  not a benchmark. No hyperparameter tuning was performed on the held-out subjects.
-- Browser smoke was headless-Chrome automated (screenshots + DOM assertions), not a
-  manual assistive-technology pass.
-- Optional NIM rephrasing is implemented but unexercised (no API key configured);
-  the deterministic responder is the tested path.
-- The workspace is not a git repository; nothing was committed.
+No clinical performance, no causal/prospective detection, no calibration, no
+NIM live-path verification (implemented + unit-tested, off by default, never
+called with a real key in this environment), no tests beyond those listed.

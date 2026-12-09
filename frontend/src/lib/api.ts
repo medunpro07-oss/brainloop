@@ -122,6 +122,10 @@ export const api = {
   models: () => req<ModelInfo[]>("/api/models"),
   promote: (id: string, reason = "manual_promotion") =>
     req<ModelInfo>(`/api/models/${id}/promote`, { method: "POST", body: JSON.stringify({ reason }) }),
+  promotionGate: (id: string) =>
+    req<{ passed: boolean; reasons: string[]; candidate_model_id?: string; parent?: Record<string, unknown>; candidate?: Record<string, unknown> }>(
+      `/api/models/${id}/promotion-gate`
+    ),
   trainBaseline: () => req<unknown>("/api/models/train-baseline", { method: "POST" }),
   trainPersonalized: (baselineId: string, evaluationRecordingId: string) =>
     req<{ candidate_model_id: string; promoted: boolean } & Record<string, unknown>>("/api/adaptation/train-evaluate", {

@@ -1,2 +1,0 @@
-[console_scripts]
-brainloop = brainloop.cli:main

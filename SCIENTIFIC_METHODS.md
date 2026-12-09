@@ -115,6 +115,13 @@ conflated:
   minus reference onset. Negative values occur when a tolerant-matched
   predicted event began before the annotated onset.
 
+**Clarification:** despite the name, `median_emission_latency_seconds` is
+**not measured user-notification latency**. BrainLoop has no notification
+system and measures no human/alerting delay; the value is a retrospective
+difference between two timestamps inside a finished recording (first
+above-threshold window end vs annotated onset). It must never be quoted as
+how quickly a user would be alerted.
+
 ## 6. Threshold and event-parameter selection
 
 Threshold, minimum duration, and merge gap are tuned **only** on validation

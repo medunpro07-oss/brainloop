@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { Card, CardTitle, EmptyState, ErrorBanner, LoadingBlock } from "./ui";
 
 type Row = Record<string, unknown>;
 
@@ -15,10 +16,30 @@ function toIso(local: string): string {
   return new Date(local).toISOString();
 }
 
+function LogList({ items, emptyTitle, emptyHint, render }: {
+  items: Row[];
+  emptyTitle: string;
+  emptyHint: string;
+  render: (row: Row) => string;
+}) {
+  if (items.length === 0) {
+    return <EmptyState title={emptyTitle}><p>{emptyHint}</p></EmptyState>;
+  }
+  return (
+    <ul className="mt-3 space-y-1.5 text-sm text-slate-200">
+      {items.map((s, i) => (
+        <li key={i} className="rounded-lg bg-[var(--surface-2)] px-3 py-2 ring-1 ring-[var(--border)] break-words">
+          {render(s)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function Logs({ refreshKey }: { refreshKey: number }) {
-  const [symptoms, setSymptoms] = useState<Row[]>([]);
-  const [medications, setMedications] = useState<Row[]>([]);
-  const [sleeps, setSleeps] = useState<Row[]>([]);
+  const [symptoms, setSymptoms] = useState<Row[] | null>(null);
+  const [medications, setMedications] = useState<Row[] | null>(null);
+  const [sleeps, setSleeps] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
 
@@ -58,64 +79,81 @@ export default function Logs({ refreshKey }: { refreshKey: number }) {
     }
   };
 
-  const inputCls = "rounded bg-slate-800 px-2 py-2 text-sm text-slate-100 border border-slate-700";
+  const loading = symptoms === null || medications === null || sleeps === null;
 
   return (
     <section className="space-y-4">
-      <p className="text-sm text-slate-400">
-        Patient-entered context logs (demonstration use). These are stored verbatim for research context;
-        BrainChat can summarize them, but nothing here is a clinical record and entries never alter model
-        training labels.
+      <p className="max-w-3xl text-sm leading-relaxed text-slate-400">
+        Patient-entered context logs for the demonstration. Entries are stored verbatim for research
+        context and can be summarized by BrainChat; they are not a clinical record and never alter
+        model-training labels.
       </p>
-      {error && <div className="rounded border border-rose-700 bg-rose-950/50 p-3 text-sm text-rose-200">{error}</div>}
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+      {loading && <LoadingBlock label="Loading logs…" />}
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="rounded-xl border border-slate-700 bg-slate-900 p-4">
-          <h3 className="font-semibold">Symptom log</h3>
-          <form className="mt-2 space-y-2" onSubmit={(e) => { e.preventDefault(); guard("symptom", () => api.addSymptom(symText, symSev ? Number(symSev) : undefined)); setSymText(""); setSymSev(""); }}>
-            <input value={symText} onChange={(e) => setSymText(e.target.value)} required placeholder="Description (required)" className={`${inputCls} w-full`} maxLength={500} />
-            <input value={symSev} onChange={(e) => setSymSev(e.target.value)} type="number" min={1} max={10} placeholder="Severity 1–10 (optional)" className={`${inputCls} w-full`} />
-            <button disabled={busy !== ""} className="rounded bg-sky-700 px-3 py-2 text-sm hover:bg-sky-600 disabled:opacity-50">Add symptom</button>
+        <Card className="min-w-0">
+          <CardTitle hint="Free-text symptom note with optional 1–10 severity.">Symptom log</CardTitle>
+          <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); guard("symptom", () => api.addSymptom(symText, symSev ? Number(symSev) : undefined)); setSymText(""); setSymSev(""); }}>
+            <label htmlFor="log-symptom" className="bl-label">Description
+              <input id="log-symptom" value={symText} onChange={(e) => setSymText(e.target.value)} required placeholder="e.g. headache after poor sleep" className="bl-input" maxLength={500} />
+            </label>
+            <label htmlFor="log-severity" className="bl-label">Severity (optional)
+              <input id="log-severity" value={symSev} onChange={(e) => setSymSev(e.target.value)} type="number" min={1} max={10} placeholder="1–10" className="bl-input" />
+            </label>
+            <button disabled={busy !== ""} className="rounded-lg bg-cyan-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">
+              {busy === "symptom" ? "Adding…" : "Add symptom"}
+            </button>
           </form>
-          <ul className="mt-3 space-y-1 text-sm text-slate-300">
-            {symptoms.map((s, i) => (
-              <li key={i} className="rounded bg-slate-800 px-2 py-1">{String(s.description)} {s.severity != null ? `· severity ${String(s.severity)}` : ""} <span className="text-slate-500">{String(s.occurred_at ?? "")}</span></li>
-            ))}
-            {symptoms.length === 0 && <li className="text-slate-500">No symptom logs yet.</li>}
-          </ul>
-        </div>
+          {!loading && (
+            <LogList items={symptoms ?? []} emptyTitle="No symptom logs yet" emptyHint="Add the first entry above — it will appear here and BrainChat can summarize it on request."
+              render={(s) => `${String(s.description)}${s.severity != null ? ` · severity ${String(s.severity)}/10` : ""}  ·  ${String(s.occurred_at ?? "")}`} />
+          )}
+        </Card>
 
-        <div className="rounded-xl border border-slate-700 bg-slate-900 p-4">
-          <h3 className="font-semibold">Medication log</h3>
-          <form className="mt-2 space-y-2" onSubmit={(e) => { e.preventDefault(); guard("medication", () => api.addMedication({ taken_at: toIso(medWhen), medication_name: medText, dose_text: medDose || null })); setMedText(""); setMedDose(""); }}>
-            <input value={medText} onChange={(e) => setMedText(e.target.value)} required placeholder="Medication name (required)" className={`${inputCls} w-full`} maxLength={200} />
-            <input value={medDose} onChange={(e) => setMedDose(e.target.value)} placeholder="Dose text (optional)" className={`${inputCls} w-full`} />
-            <label className="block text-xs text-slate-400">Taken at<input value={medWhen} onChange={(e) => setMedWhen(e.target.value)} required type="datetime-local" className={`${inputCls} mt-1 w-full`} /></label>
-            <button disabled={busy !== ""} className="rounded bg-sky-700 px-3 py-2 text-sm hover:bg-sky-600 disabled:opacity-50">Add medication</button>
+        <Card className="min-w-0">
+          <CardTitle hint="Medication name, optional free-text dose, and when taken.">Medication log</CardTitle>
+          <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); guard("medication", () => api.addMedication({ taken_at: toIso(medWhen), medication_name: medText, dose_text: medDose || null })); setMedText(""); setMedDose(""); }}>
+            <label htmlFor="log-med" className="bl-label">Medication name
+              <input id="log-med" value={medText} onChange={(e) => setMedText(e.target.value)} required placeholder="e.g. demo-med" className="bl-input" maxLength={200} />
+            </label>
+            <label htmlFor="log-dose" className="bl-label">Dose (optional)
+              <input id="log-dose" value={medDose} onChange={(e) => setMedDose(e.target.value)} placeholder="e.g. 5 mg" className="bl-input" />
+            </label>
+            <label htmlFor="log-medwhen" className="bl-label">Taken at
+              <input id="log-medwhen" value={medWhen} onChange={(e) => setMedWhen(e.target.value)} required type="datetime-local" className="bl-input" />
+            </label>
+            <button disabled={busy !== ""} className="rounded-lg bg-cyan-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">
+              {busy === "medication" ? "Adding…" : "Add medication"}
+            </button>
           </form>
-          <ul className="mt-3 space-y-1 text-sm text-slate-300">
-            {medications.map((s, i) => (
-              <li key={i} className="rounded bg-slate-800 px-2 py-1">{String(s.medication_name)} {s.dose_text ? `· ${String(s.dose_text)}` : ""} <span className="text-slate-500">{String(s.taken_at ?? "")}</span></li>
-            ))}
-            {medications.length === 0 && <li className="text-slate-500">No medication logs yet.</li>}
-          </ul>
-        </div>
+          {!loading && (
+            <LogList items={medications ?? []} emptyTitle="No medication logs yet" emptyHint="Record a (demonstration) intake above — BrainChat reports counts and the most recent entries, nothing more."
+              render={(s) => `${String(s.medication_name)}${s.dose_text ? ` · ${String(s.dose_text)}` : ""}  ·  ${String(s.taken_at ?? "")}`} />
+          )}
+        </Card>
 
-        <div className="rounded-xl border border-slate-700 bg-slate-900 p-4">
-          <h3 className="font-semibold">Sleep log</h3>
-          <form className="mt-2 space-y-2" onSubmit={(e) => { e.preventDefault(); guard("sleep", () => api.addSleep({ started_at: toIso(sleepStart), ended_at: toIso(sleepEnd), quality: sleepQuality || null })); setSleepQuality(""); }}>
-            <label className="block text-xs text-slate-400">Started<input value={sleepStart} onChange={(e) => setSleepStart(e.target.value)} required type="datetime-local" className={`${inputCls} mt-1 w-full`} /></label>
-            <label className="block text-xs text-slate-400">Ended<input value={sleepEnd} onChange={(e) => setSleepEnd(e.target.value)} required type="datetime-local" className={`${inputCls} mt-1 w-full`} /></label>
-            <input value={sleepQuality} onChange={(e) => setSleepQuality(e.target.value)} placeholder="Quality (optional)" className={`${inputCls} w-full`} />
-            <button disabled={busy !== ""} className="rounded bg-sky-700 px-3 py-2 text-sm hover:bg-sky-600 disabled:opacity-50">Add sleep</button>
+        <Card className="min-w-0">
+          <CardTitle hint="Sleep window with optional subjective quality. End must be after start.">Sleep log</CardTitle>
+          <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); guard("sleep", () => api.addSleep({ started_at: toIso(sleepStart), ended_at: toIso(sleepEnd), quality: sleepQuality || null })); setSleepQuality(""); }}>
+            <label htmlFor="log-sleepstart" className="bl-label">Started
+              <input id="log-sleepstart" value={sleepStart} onChange={(e) => setSleepStart(e.target.value)} required type="datetime-local" className="bl-input" />
+            </label>
+            <label htmlFor="log-sleepend" className="bl-label">Ended
+              <input id="log-sleepend" value={sleepEnd} onChange={(e) => setSleepEnd(e.target.value)} required type="datetime-local" className="bl-input" />
+            </label>
+            <label htmlFor="log-sleepq" className="bl-label">Quality (optional)
+              <input id="log-sleepq" value={sleepQuality} onChange={(e) => setSleepQuality(e.target.value)} placeholder="e.g. restless" className="bl-input" />
+            </label>
+            <button disabled={busy !== ""} className="rounded-lg bg-cyan-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">
+              {busy === "sleep" ? "Adding…" : "Add sleep"}
+            </button>
           </form>
-          <ul className="mt-3 space-y-1 text-sm text-slate-300">
-            {sleeps.map((s, i) => (
-              <li key={i} className="rounded bg-slate-800 px-2 py-1">{String(s.started_at)} → {String(s.ended_at)} {s.quality ? `· ${String(s.quality)}` : ""}</li>
-            ))}
-            {sleeps.length === 0 && <li className="text-slate-500">No sleep logs yet.</li>}
-          </ul>
-        </div>
+          {!loading && (
+            <LogList items={sleeps ?? []} emptyTitle="No sleep logs yet" emptyHint="Add a sleep window above; invalid ranges (end before start) are rejected with an explanation."
+              render={(s) => `${String(s.started_at)} → ${String(s.ended_at)}${s.quality ? ` · ${String(s.quality)}` : ""}`} />
+          )}
+        </Card>
       </div>
     </section>
   );

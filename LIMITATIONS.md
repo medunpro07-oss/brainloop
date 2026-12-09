@@ -11,7 +11,7 @@ descending order of severity for interpretation:
    recordings only at 6–15 false alarms/hour with event precision 0.11–0.20
    (`MODEL_CARD.md`). AUPRC varies from 0.018 to 0.817 by recording. Do not
    quote the sensitivity without the false-alarm rate.
-2. **Tiny real-data sample.** Expanded study: 7 subjects, 9 reference seizures
+2. **Tiny real-data sample.** Expanded study: 7 subjects, 10 reference seizures
    in the selected files, 2 validation seizures for all tuning. Confidence
    intervals would be extremely wide; results are exploratory pipeline
    evidence, not a benchmark. The validation grid's best threshold sat at its

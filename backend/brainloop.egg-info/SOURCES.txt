@@ -1,7 +1,0 @@
-pyproject.toml
-backend/brainloop.egg-info/PKG-INFO
-backend/brainloop.egg-info/SOURCES.txt
-backend/brainloop.egg-info/dependency_links.txt
-backend/brainloop.egg-info/entry_points.txt
-backend/brainloop.egg-info/requires.txt
-backend/brainloop.egg-info/top_level.txt

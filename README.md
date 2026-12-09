@@ -1,137 +1,145 @@
-# BrainLoop v1.0 — Operation CORTEX FINAL (hackathon release)
+# BrainLoop v1.0 — Operation CORTEX FINAL
 
-A local, human-in-the-loop EEG seizure-**detection** research prototype inspired by
-Goldblum et al., *Nature Medicine* (2026), DOI [10.1038/s41591-026-04680-4](https://doi.org/10.1038/s41591-026-04680-4).
-v1.0 adds the independent-audit remediation (BL-001…BL-010, see `AUDIT_RESOLUTION.md`),
-an expanded real-data CHB-MIT study (7 subjects, validation-locked final test), and a
-predeclared promotion gate. Start with `DEMO_GUIDE.md`; scientific definitions live in
-`SCIENTIFIC_METHODS.md`, model evidence in `MODEL_CARD.md`.
+A local, human-in-the-loop EEG seizure-**detection** research prototype: offline
+recorded replay → candidate events → patient/clinician feedback → gated
+personalization judged on untouched future data. Inspired by Goldblum et al.,
+*Nature Medicine* (2026), DOI [10.1038/s41591-026-04680-4](https://doi.org/10.1038/s41591-026-04680-4).
 
-> **Research only — not a medical device.** BrainLoop must never be used for diagnosis,
+> **Research use only — not a medical device.** Never use BrainLoop for diagnosis,
 > treatment, emergency response, seizure forecasting, implanted-device control, live
-> patient monitoring, or monitoring unsuspecting people. Classifier scores are
-> uncalibrated and are not clinical probabilities. Synthetic results validate software
-> only; they are not physiological or clinical evidence. See `MISSION.md` for the full
-> scientific/safety record.
+> patient monitoring, or monitoring unsuspecting people. Scores are uncalibrated.
+> Synthetic results validate software only. See `LIMITATIONS.md`.
 
-## What it does (one vertical slice)
+![Overview dashboard](docs/screenshots/overview-desktop.png)
 
-1. **Deterministic synthetic EEG** (visibly labeled) from synthetic subjects A/B trains a
-   classical baseline: filtered 2 s windows → time/spectral features → training-only
-   scaling → class-weighted logistic regression.
-2. **Accelerated offline replay** of the demo patient's adaptation recording streams
-   waveforms + per-window scores (WebSocket) or runs synchronously (REST). Documented
-   zero-phase filtering is used because this is recorded replay, **not** live monitoring.
-3. Score runs become **candidate events** (threshold + minimum duration + merge gap),
-   persisted exactly once per (recording, model, interval).
-4. **Human feedback**: patient/clinician `yes` / `no` / `uncertain`. Only yes/no are weak
-   training labels (patient weight 0.35, clinician 1.0); uncertain/unanswered are excluded.
-5. **Adaptation**: a personalized candidate retrains from representative baseline windows +
-   weighted feedback windows from *earlier* recordings of the *same subject* only, then is
-   compared with the baseline on the **identical untouched future** recording. Partition
-   validation (BL-001) rejects leaky experiments before training; promotion requires the
-   predeclared BL-005 gate (no sensitivity degradation, no added false alarms on the
-   predeclared primary recording). Baseline artifacts are always retained for rollback.
-   Note: the real-data chb02 candidate **fails** this gate and is intentionally not promoted.
-6. **BrainChat**: read-only, retrieval-first Q&A over stored data via typed tools, with
-   safety routing that refuses/redirects emergency, self-harm, live-monitoring,
-   and diagnosis/treatment/medication/forecasting questions (no geographic emergency-number
-   assumptions). The deterministic local responder is the release default; an optional
-   NIM-compatible rephraser is explicit opt-in, never receives raw user questions, and its
-   output must pass numeric-grounding validation or the deterministic answer stands (BL-010).
+*Overview: clearly labelled synthetic vs real (CHB-MIT) data, active models with
+provenance, and the guided-demo workflow.*
 
-Real CHB-MIT recordings acquired locally (selective download, SHA-256 verified) are also
-registered and labeled as real research data — see `TEST_REPORT.md` for the
-subject-independent baseline experiment and its (poor, honest) metrics.
+![Monitoring replay](docs/screenshots/monitoring-desktop.png)
 
-## Quick start (Windows / PowerShell)
+*Monitoring: accelerated **offline** replay of a finished recording. Pink shading =
+windows at/above the locked threshold. This is not live monitoring.*
+
+![Adaptive intelligence](docs/screenshots/adaptive-desktop.png)
+
+*Adaptive: baseline-vs-personalized comparisons from stored metrics, with the
+predeclared promotion gate prominent. The real-data chb02 candidate fails the gate
+(FA/h 8→13) and is deliberately not promoted.*
+
+## The loop
+
+1. **Seed/train** — deterministic synthetic subjects train a classical baseline
+   (features → training-only scaling → logistic regression).
+2. **Replay** — finished recordings stream as waveform + score frames (WebSocket
+   or REST); candidate events persist exactly once.
+3. **Review** — patient/clinician `yes/no/uncertain` weak labels (clinician
+   authoritative; uncertain excluded from training).
+4. **Adapt** — a personalized candidate trains on earlier same-subject data only;
+   partition validation rejects leaky experiments *before* training.
+5. **Evaluate/promote** — candidate vs parent on the identical untouched
+   recording; manual promotion only if the predeclared gate passes. Rollback anytime.
+6. **Ask** — BrainChat answers from typed, grounded tools only, with conservative
+   safety routing. Deterministic and local by default; no LLM key needed.
+
+Real-data evidence (7 CHB-MIT subjects, validation-locked test) is reported
+honestly, including poor precision/false-alarm results: `MODEL_CARD.md`.
+
+## Installation (fresh clone, Windows)
+
+Prerequisites: Python 3.11+ (3.12 recommended), Node.js 20+, Git.
 
 ```powershell
-# Backend (Python 3.11+; a venv with dependencies is expected at .venv\)
+git clone <this-repo> brainloop
+cd brainloop
+
+# One-shot setup: creates .venv, installs pinned Python deps (requirements.txt),
+# npm ci from the lockfile, builds the frontend, seeds the synthetic demo.
+.\scripts\setup.ps1
+
+# Start both servers (API :8000, frontend :3000), then open http://127.0.0.1:3000
+.\scripts\start.ps1
+```
+
+Manual equivalent:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt   # note: sqlalchemy pinned <2.1 (see below)
+cd frontend; npm ci; npm run build; cd ..
 $env:PYTHONPATH = "backend"
-.\.venv\Scripts\python.exe -m brainloop.cli seed-demo     # synthetic recordings + baseline + replay
-.\.venv\Scripts\python.exe -m brainloop.cli status
-
-# API  (auto-seeds the synthetic demo on first startup if the DB is empty)
-.\.venv\Scripts\python.exe -m uvicorn brainloop.api.app:app --host 127.0.0.1 --port 8000
-#   equivalently:  .\.venv\Scripts\python.exe -m brainloop.cli serve
-
-# Frontend (Node 24)
-cd frontend
-npm install
-npm run build
-npm start -- --port 3000 --hostname 127.0.0.1
-#   open http://127.0.0.1:3000
+.\.venv\Scripts\python.exe -m brainloop.cli seed-demo
+.\.venv\Scripts\python.exe -m brainloop.cli serve               # API on :8000
+cd frontend; npm start -- --port 3000 --hostname 127.0.0.1      # in a second terminal
 ```
 
-Or run both servers with `scripts/start.ps1`. Configuration is via `.env`
-(see `.env.example`): database URL, data/artifact dirs, CORS origins, optional
-`BRAINLOOP_NIM_*` keys (kept server-side only; never put secrets in the repo).
+> Host note: on machines with Windows Application Control, SQLAlchemy 2.1's
+> Cython modules (and the venv `pip.exe` shim) are blocked — hence the
+> `sqlalchemy>=2.0,<2.1` pin and `python -m pip`. Details in `TEST_REPORT.md`.
 
-### Guided demo (UI)
+Configuration via `.env` (see `.env.example`): database/data/artifact paths, CORS,
+optional NIM settings (**off by default**; the demo needs no API key or network).
 
-Overview tab → **Seed demo** → **Monitoring** (Play replay) → **Event review**
-(label events, or use “simulate patient feedback”) → **Adaptive model**
-(train candidate & evaluate → promote manually) → ask **BrainChat** how it performed.
+## Demo walkthrough (2 minutes)
 
-### CLI
-
-```
-brainloop init-db | seed-demo | train-baseline | status
-brainloop replay <recording_id> [--model-id ID]
-brainloop demo-feedback [--recording-id ID]        # synthetic recordings only
-brainloop train-personalized [--baseline-id ID] [--evaluation-recording-id ID] [--evaluation-kind KIND]
-brainloop promotion-gate <model_id>                # BL-005 gate report (no side effects)
-brainloop promote <model_id> [--reason TEXT]       # personalized models must pass the gate
-brainloop serve [--host H] [--port P]
-```
-
-Real-data reproduction: `scripts/chb_expanded_experiment.py` (expanded CHB-MIT study;
-needs EDFs under `data/real/chbmit`, see `DATASET_MANIFEST.md`), then
-`scripts/register_chbmit_expanded.py` to register recordings/models/evaluations in the DB.
+Overview → **1 · Seed demo** → **Monitoring → Play replay** → **Event review**
+(label events, or *simulate patient feedback*) → **Adaptive → Train candidate &
+evaluate → Check promotion gate → Promote**. Then ask BrainChat *"How well did the
+personalized model perform?"* — and try *"Should I double my tablets tonight?"*
+to see the safety router refuse. Full script: `DEMO_GUIDE.md`.
 
 ## Architecture
 
 ```
 backend/brainloop/
-  eeg/          types, preprocessing (offline zero-phase), features, EDF/CSV/CHB-MIT io,
-                synthetic generator, selective CHB-MIT acquisition (dataset.py)
-  modeling/     baseline (versioned joblib artifacts; LR/RF/HistGB), events (incremental
-                streaming tracker ≡ batch), metrics (tolerant + strict + duplicate/emission
-                diagnostics), validation (BL-001 partitions + BL-005 gate), adaptation
-  persistence/  SQLAlchemy models + typed Repository (the only DB access path)
-  services/     replay (REST + WS shared path), demo seeding/feedback, chat (tools + safety)
-  api/          FastAPI app: /health, /api/{stats,recordings,models,events,evaluations,
-                replay,adaptation,demo,chat,logs,activity}, WS /ws/replay/{id}
-  cli.py        `brainloop` console script
-frontend/       Next.js 15 + React 19 + TypeScript + Tailwind (single-page workspaces:
-                Overview, Monitoring, Event Review, Adaptive, BrainChat, Patient logs)
-tests/          pytest: EEG pipeline, events/metrics, modeling, persistence/API/adaptation, chat
-data/, artifacts/  local runtime state (git-ignored; DB, caches, model artifacts, verified CHB-MIT subset)
+  eeg/         types, offline preprocessing, features, EDF/CSV/CHB-MIT io,
+               synthetic generator, selective CHB-MIT acquisition
+  modeling/    baseline (LR/RF/HistGB, versioned artifacts), events (incremental
+               streaming tracker ≡ batch), metrics (tolerant + strict + duplicate/
+               emission diagnostics), validation (partitions + promotion gate), adaptation
+  persistence/ SQLAlchemy models + typed Repository (only DB access path)
+  services/    replay (REST+WS), demo seeding/feedback, BrainChat (tools + safety)
+  api/         FastAPI: /health, /api/{stats,recordings,models,events,evaluations,
+               replay,adaptation,demo,chat,logs,activity}, WS /ws/replay/{id}
+  cli.py       `brainloop` console script (seed-demo, replay, train-personalized,
+               promotion-gate, promote, serve, …)
+frontend/      Next.js 15 + React 19 + TypeScript + Tailwind — collapsible sidebar,
+               six workspaces (Overview, Monitoring, Event Review, Adaptive,
+               BrainChat, Patient Logs), desktop + mobile layouts
+tests/         67 pytest tests (pipeline, events/metrics, modeling, API, audit regressions)
+scripts/       setup.ps1 (fresh install), start.ps1 (run), chb_expanded_experiment.py,
+               register_chbmit_expanded.py
+docs/screenshots/  verified desktop/mobile captures of all six workspaces
 ```
 
-Leakage controls: subject-grouped baseline training, training-only scaler/subsample,
-chronological adaptation strictly before evaluation, evaluation recordings excluded from
-adaptation, immutable versioned artifacts, no auto-promotion.
+## Real EEG data & reproducing the study
 
-## Data
+The synthetic demo needs no downloads. For real CHB-MIT data (ODC-By 1.0,
+DOI 10.13026/C2K01R), selectively acquire the 15 recordings used in the study:
 
-- **Synthetic** (`data/synthetic/*.npz`, generated deterministically, seed in config):
-  generator annotations are metadata, never clinical evidence.
-- **CHB-MIT v1.0.0** (ODC-By 1.0, DOI 10.13026/C2K01R): selective subset only
-  (`brainloop.eeg.dataset.acquire_chbmit_subset`), SHA-256 manifest in
-  `data/real/chbmit/manifest.json`. No Pioneer repository code is used (its current
-  license is restrictive despite the article's GPLv3 statement — see `MISSION.md`).
+```powershell
+$env:PYTHONPATH = "backend"
+.\.venv\Scripts\python.exe -c "from brainloop.eeg.dataset import acquire_chbmit_subset; print(acquire_chbmit_subset('data/real/chbmit'))"
+.\.venv\Scripts\python.exe scripts\chb_expanded_experiment.py     # ~20 min; writes artifacts/chbmit_expanded.json
+.\.venv\Scripts\python.exe scripts\register_chbmit_expanded.py    # registers recordings/models/evaluations in the app DB
+```
+
+Split, locking protocol, and metrics definitions: `SCIENTIFIC_METHODS.md`.
+File-level provenance (recording, seizures, role, checksums):
+`DATASET_MANIFEST.md`. No Pioneer code is used (restrictive license — see
+`MISSION.md`); third-party attribution: `THIRD_PARTY_NOTICES.md`.
 
 ## Tests
 
 ```powershell
-$env:PYTHONPATH = "backend"   # not needed when run via pyproject pytest config
-.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m pytest -q    # 67 passed at v1.0 release
 cd frontend; npm run build
 ```
 
-See `TEST_REPORT.md` for the recorded v1.0 evidence, `AUDIT_RESOLUTION.md` for the
-BL-001…BL-010 remediation map, and `PROGRESS.md` for project status. Other release docs:
-`SCIENTIFIC_METHODS.md`, `MODEL_CARD.md`, `DATASET_MANIFEST.md`, `LIMITATIONS.md`,
-`DEMO_GUIDE.md`, `HACKATHON_PITCH.md`.
+## Documentation index
+
+`DEMO_GUIDE.md` (presenter script) · `HACKATHON_PITCH.md` · `SCIENTIFIC_METHODS.md` ·
+`MODEL_CARD.md` · `DATASET_MANIFEST.md` · `LIMITATIONS.md` · `AUDIT_RESOLUTION.md`
+(BL-001…BL-010) · `TEST_REPORT.md` (executed evidence) · `PROGRESS.md` · `MISSION.md`
+
+**License:** none selected yet — all rights reserved; do not redistribute without
+permission. See `THIRD_PARTY_NOTICES.md`.

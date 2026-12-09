@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { API_URL, WS_URL, api, fmt, fmtTime, type ModelInfo, type RecordingInfo } from "@/lib/api";
 import { ScoreChart, WaveformCanvas, type ReplayFrame } from "./charts";
+import { Badge, Card, CardTitle, EmptyState, ErrorBanner, StatusDot } from "./ui";
+import Icon from "./icons";
 
 type LiveEvent = Record<string, unknown> & { type?: string };
 
@@ -23,9 +25,11 @@ export default function Monitoring({ recordings, models, onEventsChanged }: {
   const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
-    const active = models.find((m) => m.status === "active");
-    if (!modelId && active) setModelId(active.id);
-  }, [models, modelId]);
+    // Default to the active model for this recording's family (blank = server-side active).
+    const rec = recordings.find((r) => r.id === recordingId);
+    const active = models.find((m) => m.status === "active" && (!rec || m.family === rec.model_family));
+    if (active) setModelId(active.id);
+  }, [models, recordingId, recordings]);
 
   const stop = useCallback(() => {
     wsRef.current?.close();
@@ -89,89 +93,122 @@ export default function Monitoring({ recordings, models, onEventsChanged }: {
 
   const last = frames[frames.length - 1];
   const rec = recordings.find((r) => r.id === recordingId);
+  const qualityKind = last?.quality_status === "ok" ? "ok" : last?.quality_status === "warning" ? "warn" : "idle";
 
   return (
     <section className="space-y-4">
-      <div className="rounded-xl border border-amber-700/60 bg-amber-950/40 p-4 text-sm text-amber-200">
-        <strong>Offline recorded replay — not live monitoring.</strong> The recording is processed as a
-        finished segment with zero-phase filtering, then streamed here at accelerated speed. Scores are
-        uncalibrated classifier outputs, not clinical probabilities.
+      <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm leading-relaxed text-amber-100">
+        <span className="font-semibold">Offline recorded replay — not live monitoring.</span>{" "}
+        The recording is processed as a finished segment with zero-phase filtering, then streamed at
+        accelerated speed. Scores are uncalibrated model outputs, not clinical probabilities, and event
+        “detection times” are positions in the recording — not notification times.
         {rec && (
-          <span className="mt-1 block text-amber-300/90">
-            {rec.id}: {rec.is_synthetic ? <b>SYNTHETIC</b> : rec.source} · {rec.channels.length} channels ·{" "}
-            {rec.sfreq} Hz · {fmt(rec.duration, 0)} s · partition “{rec.partition}”
+          <span className="mt-1.5 flex flex-wrap items-center gap-2 text-amber-200/90">
+            <span className="font-mono text-xs">{rec.id}</span>
+            {rec.is_synthetic ? <Badge kind="synthetic">SYNTHETIC</Badge> : <Badge kind="real">REAL RESEARCH · {rec.source.toUpperCase()}</Badge>}
+            <span>{rec.channels.length} channels · {rec.sfreq} Hz · {fmt(rec.duration, 0)} s · partition “{rec.partition}”</span>
           </span>
         )}
       </div>
 
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-700 bg-slate-900 p-4">
-        <label className="flex flex-col gap-1 text-xs text-slate-400">
-          Recording
-          <select value={recordingId} onChange={(e) => setRecordingId(e.target.value)} className="rounded bg-slate-800 px-2 py-2 text-sm text-slate-100">
-            {recordings.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.id} ({r.is_synthetic ? "synthetic" : r.source}, {r.partition})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-slate-400">
-          Model (blank = active)
-          <select value={modelId} onChange={(e) => setModelId(e.target.value)} className="rounded bg-slate-800 px-2 py-2 text-sm text-slate-100">
-            <option value="">active model</option>
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.id} ({m.kind}, {m.status})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-slate-400">
-          Speed
-          <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className="rounded bg-slate-800 px-2 py-2 text-sm text-slate-100">
-            {[1, 4, 8, 30, 120, 240].map((s) => (
-              <option key={s} value={s}>{s}×</option>
-            ))}
-          </select>
-        </label>
-        {!playing ? (
-          <button onClick={play} className="rounded bg-sky-600 px-4 py-2 text-sm font-semibold hover:bg-sky-500">▶ Play replay</button>
-        ) : (
-          <button onClick={() => { stop(); setNotice("Replay stopped by user; events emitted so far are persisted."); }} className="rounded bg-rose-700 px-4 py-2 text-sm font-semibold hover:bg-rose-600">■ Stop</button>
-        )}
-        <button onClick={replayRest} className="rounded bg-slate-700 px-4 py-2 text-sm hover:bg-slate-600">Replay (REST)</button>
-        {last && (
-          <span className="text-sm text-slate-300">
-            t = {fmtTime(last.end_time)} · score <b className={last.above_threshold ? "text-rose-400" : "text-sky-300"}>{fmt(last.score, 2)}</b>{" "}
-            / threshold {fmt(last.threshold, 2)} · quality {last.quality_status}
+      <Card>
+        <div className="flex flex-wrap items-end gap-3">
+          <label htmlFor="mon-recording" className="bl-label min-w-0 flex-1 basis-56">
+            Recording
+            <select id="mon-recording" value={recordingId} onChange={(e) => setRecordingId(e.target.value)} className="bl-input">
+              {recordings.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.id} ({r.is_synthetic ? "synthetic" : r.source}, {r.partition})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label htmlFor="mon-model" className="bl-label min-w-0 flex-1 basis-56">
+            Model (blank = active)
+            <select id="mon-model" value={modelId} onChange={(e) => setModelId(e.target.value)} className="bl-input">
+              <option value="">active model</option>
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.id} ({m.kind}, {m.status})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label htmlFor="mon-speed" className="bl-label w-28 shrink-0">
+            Speed
+            <select id="mon-speed" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className="bl-input">
+              {[1, 4, 8, 30, 120, 240].map((s) => (
+                <option key={s} value={s}>{s}×</option>
+              ))}
+            </select>
+          </label>
+          {!playing ? (
+            <button onClick={play} className="flex items-center gap-1.5 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500"><Icon name="play" size={15} /> Play replay</button>
+          ) : (
+            <button onClick={() => { stop(); setNotice("Replay stopped by user; events emitted so far are persisted."); }} className="flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500"><Icon name="stop" size={14} /> Stop</button>
+          )}
+          <button onClick={replayRest} className="rounded-lg border border-[var(--border-strong)] px-4 py-2 text-sm text-slate-200 hover:bg-white/[0.04]">Replay (REST)</button>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-slate-300" aria-live="polite">
+          <span className="flex items-center gap-2">
+            <StatusDot kind={playing ? "ok" : done ? "idle" : "idle"} />
+            {playing ? "Streaming recorded frames…" : done ? "Replay complete" : "Idle"}
           </span>
-        )}
-        {done && <span className="rounded bg-emerald-800 px-2 py-1 text-xs">replay complete</span>}
-      </div>
+          {last && (
+            <>
+              <span>position <b className="font-mono">{fmtTime(last.end_time)}</b> / {rec ? fmtTime(rec.duration) : "—"}</span>
+              <span>score <b className={last.above_threshold ? "text-rose-300" : "text-cyan-200"}>{fmt(last.score, 2)}</b> / threshold {fmt(last.threshold, 2)}</span>
+              <span className="flex items-center gap-1.5">
+                signal quality
+                <Badge kind={qualityKind === "ok" ? "ok" : qualityKind === "warn" ? "warn" : "neutral"}>
+                  {last.quality_status === "ok" ? "OK" : last.quality_status === "warning" ? "WARNING flags" : last.quality_status}
+                </Badge>
+              </span>
+            </>
+          )}
+          {done && <Badge kind="ok">replay complete</Badge>}
+        </div>
+      </Card>
 
-      {error && <div className="rounded border border-rose-700 bg-rose-950/50 p-3 text-sm text-rose-200">{error}</div>}
-      {notice && <div className="rounded border border-slate-600 bg-slate-800 p-3 text-sm text-slate-200">{notice}</div>}
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+      {notice && <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-slate-200">{notice}</div>}
 
-      <WaveformCanvas frames={frames} />
-      <ScoreChart frames={frames} />
+      <Card>
+        <CardTitle hint="Stacked channels (µV, preprocessed for display). Pink shading marks windows at/above threshold — the runs the tracker turns into candidate events.">
+          EEG waveform
+          {rec && <span className="ml-2 font-mono text-xs font-normal text-slate-500">{rec.channels.length} ch · {rec.sfreq} Hz</span>}
+        </CardTitle>
+        <WaveformCanvas frames={frames} height={300} />
+        <div className="mt-4">
+          <CardTitle hint="Uncalibrated classifier score per 2 s window. Dashed line = locked threshold. This is a recorded replay score, not a notification.">
+            Model score
+          </CardTitle>
+          <ScoreChart frames={frames} />
+        </div>
+      </Card>
 
-      <div className="rounded-xl border border-slate-700 bg-slate-900 p-4">
-        <h3 className="mb-2 font-semibold">Candidate events emitted in this replay ({liveEvents.length})</h3>
+      <Card>
+        <CardTitle hint="Persisted immediately on emission (exactly once per recording/model/interval) and available in Event Review.">
+          Candidate events emitted in this replay ({liveEvents.length})
+        </CardTitle>
         {liveEvents.length === 0 ? (
-          <p className="text-sm text-slate-400">None yet. Events appear here when a run of windows above threshold reaches the minimum duration, and are persisted immediately for review.</p>
+          <EmptyState title="No candidate events yet in this replay">
+            Press Play — events appear here when a run of windows above threshold reaches the minimum duration.
+          </EmptyState>
         ) : (
-          <ul className="space-y-1 text-sm">
+          <ul className="space-y-2 text-sm">
             {liveEvents.map((e, i) => (
-              <li key={i} className="flex flex-wrap gap-x-4 rounded bg-slate-800 px-3 py-2">
-                <span className="font-mono">{fmtTime(Number(e.start_time))} – {fmtTime(Number(e.end_time))}</span>
-                <span>peak score {fmt(Number(e.peak_model_score), 2)}</span>
+              <li key={i} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-[var(--surface-2)] px-3.5 py-2.5 ring-1 ring-[var(--border)]">
+                <span className="font-mono text-xs font-semibold">{fmtTime(Number(e.start_time))} – {fmtTime(Number(e.end_time))}</span>
+                <span>peak {fmt(Number(e.peak_model_score), 2)}</span>
                 <span className={e.created ? "text-emerald-300" : "text-slate-400"}>{e.created ? "newly persisted" : "already stored (dedup)"}</span>
-                <span className="text-slate-400">model {String(e.model_version_id)}</span>
+                <span className="font-mono text-[11px] text-slate-500">{String(e.model_version_id)}</span>
               </li>
             ))}
           </ul>
         )}
-      </div>
+      </Card>
     </section>
   );
 }

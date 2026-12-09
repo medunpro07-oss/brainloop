@@ -14,7 +14,7 @@ export type ReplayFrame = {
   waveform: { channels: string[]; sfreq: number; samples: number[][] };
 };
 
-const COLORS = ["#38bdf8", "#34d399", "#fbbf24", "#f472b6", "#a78bfa", "#fb923c", "#4ade80", "#f87171"];
+const COLORS = ["#38e1ff", "#2dd4bf", "#fbbf24", "#f472b6", "#818cf8", "#fb923c", "#4ade80", "#f87171"];
 
 /** Stacked multi-channel waveform from the latest replay frames (canvas). */
 export function WaveformCanvas({ frames, height = 260 }: { frames: ReplayFrame[]; height?: number }) {
@@ -28,7 +28,7 @@ export function WaveformCanvas({ frames, height = 260 }: { frames: ReplayFrame[]
     const W = canvas.width;
     const H = canvas.height;
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = "#0f172a";
+    ctx.fillStyle = "#0c1420";
     ctx.fillRect(0, 0, W, H);
     if (frames.length === 0) {
       ctx.fillStyle = "#64748b";
@@ -43,6 +43,15 @@ export function WaveformCanvas({ frames, height = 260 }: { frames: ReplayFrame[]
     const pointsPerWindow = recent[0]?.waveform.samples[0]?.length ?? 0;
     const total = recent.length * pointsPerWindow;
     if (total === 0) return;
+    // Candidate-event highlighting: shade windows whose score is at/above
+    // threshold (the same runs the tracker turns into candidate events).
+    recent.forEach((f, i) => {
+      if (!f.above_threshold) return;
+      const x0 = (i * pointsPerWindow / total) * W;
+      const x1 = ((i + 1) * pointsPerWindow / total) * W;
+      ctx.fillStyle = "rgba(248, 113, 113, 0.10)";
+      ctx.fillRect(x0, 0, Math.max(x1 - x0, 1), H);
+    });
     channels.forEach((name, ch) => {
       const mid = ch * laneH + laneH / 2;
       // lane separator + label
@@ -53,7 +62,13 @@ export function WaveformCanvas({ frames, height = 260 }: { frames: ReplayFrame[]
       ctx.stroke();
       ctx.fillStyle = "#94a3b8";
       ctx.font = "11px sans-serif";
-      ctx.fillText(name, 6, ch * laneH + 14);
+      const labelW = ctx.measureText(name).width + 12;
+      ctx.fillStyle = "rgba(8, 15, 26, 0.82)";
+      ctx.beginPath();
+      ctx.roundRect(4, ch * laneH + 3, labelW, 16, 4);
+      ctx.fill();
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillText(name, 10, ch * laneH + 15);
 
       const series: number[] = [];
       for (const f of recent) {
@@ -89,7 +104,7 @@ export function ScoreChart({ frames }: { frames: ReplayFrame[] }) {
     const W = canvas.width;
     const H = canvas.height;
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = "#0f172a";
+    ctx.fillStyle = "#0c1420";
     ctx.fillRect(0, 0, W, H);
     const threshold = frames[frames.length - 1]?.threshold ?? 0.55;
     const yFor = (s: number) => H - 8 - s * (H - 24);
@@ -170,7 +185,7 @@ export function MiniWaveform({ channels, samples }: { channels: string[]; sample
     const W = canvas.width;
     const H = canvas.height;
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = "#0f172a";
+    ctx.fillStyle = "#0c1420";
     ctx.fillRect(0, 0, W, H);
     const show = samples.slice(0, 4);
     const laneH = H / Math.max(show.length, 1);

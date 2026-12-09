@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, fmt, fmtTime, type EventInfo, type ModelInfo, type RecordingInfo } from "@/lib/api";
 import { MiniWaveform, Sparkline } from "./charts";
+import { Badge, Card, CardTitle, EmptyState, ErrorBanner, LoadingBlock, feedbackBadge } from "./ui";
 
 type Wave = { channels: string[]; samples: number[][] };
 
-function EventCard({ ev, threshold, onChanged }: { ev: EventInfo; threshold: number; onChanged: () => void }) {
+function EventDetail({ ev, threshold, onChanged }: { ev: EventInfo; threshold: number; onChanged: () => void }) {
   const [wave, setWave] = useState<Wave | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -34,86 +35,94 @@ function EventCard({ ev, threshold, onChanged }: { ev: EventInfo; threshold: num
     }
   };
 
-  const badge = (text: string, cls: string) => (
-    <span className={`rounded px-2 py-0.5 text-xs font-semibold ${cls}`}>{text}</span>
-  );
+  const basis = ev.contributing_channels?.[0]?.attribution_basis;
 
   return (
-    <article className="rounded-xl border border-slate-700 bg-slate-900 p-4">
+    <article className="min-w-0">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-mono text-sm">
+        <h3 className="font-mono text-sm font-semibold">
           {ev.recording_id} · {fmtTime(ev.start_time)}–{fmtTime(ev.end_time)} ({fmt(ev.duration, 0)}s)
         </h3>
-        {ev.is_synthetic && badge("SYNTHETIC", "bg-violet-700 text-white")}
-        {ev.latest_feedback === "yes" && badge("yes", "bg-emerald-700 text-white")}
-        {ev.latest_feedback === "no" && badge("no", "bg-rose-700 text-white")}
-        {ev.latest_feedback === "uncertain" && badge("uncertain", "bg-amber-600 text-white")}
-        {!ev.latest_feedback && badge("unreviewed", "bg-slate-600 text-white")}
+        {ev.is_synthetic ? <Badge kind="synthetic">SYNTHETIC</Badge> : <Badge kind="real">REAL RESEARCH</Badge>}
+        {feedbackBadge(ev.latest_feedback)}
         <span className="text-xs text-slate-400">
           model {ev.model_version_id} · detected at {fmtTime(ev.detection_time)} · peak {fmt(ev.peak_model_score, 2)} · mean {fmt(ev.mean_model_score, 2)}
         </span>
       </div>
 
-      <div className="mt-3 grid gap-3 lg:grid-cols-2">
-        <div>
-          <p className="mb-1 text-xs text-slate-400">Waveform ±5 s around the candidate (raw stored samples, uV, first 4 channels)</p>
-          {wave ? <MiniWaveform channels={wave.channels} samples={wave.samples} /> : <p className="text-sm text-slate-500">loading waveform…</p>}
+      <div className="mt-4 grid gap-4 xl:grid-cols-2">
+        <div className="min-w-0">
+          <p className="mb-1.5 text-xs font-semibold uppercase tracking-widest text-slate-500">EEG segment ±5 s (raw stored µV, first 4 channels)</p>
+          {wave ? <MiniWaveform channels={wave.channels} samples={wave.samples} /> : <LoadingBlock label="Loading waveform segment…" />}
         </div>
-        <div className="text-sm">
-          <p className="mb-1 text-xs text-slate-400">Model score trace (dashed = threshold {fmt(threshold, 2)})</p>
+        <div className="min-w-0 text-sm">
+          <p className="mb-1.5 text-xs font-semibold uppercase tracking-widest text-slate-500">Model score trace (dashed = threshold {fmt(threshold, 2)})</p>
           <Sparkline values={ev.score_trace} threshold={threshold} />
-          <p className="mt-2 text-xs text-slate-400">
-            Top contributing channels (model attribution, not localization
-            {ev.contributing_channels?.[0]?.attribution_basis === "global_feature_importance"
-              ? "; random-forest values are global model importance, not an explanation of this detection"
-              : ""}):{" "}
-            {ev.contributing_channels?.length
-              ? ev.contributing_channels.map((c) => `${c.channel} ${c.relative_attribution == null ? "" : fmt(c.relative_attribution, 2)}`).join(", ")
-              : "n/a"}
-          </p>
-          <p className="text-xs text-slate-400">
-            Quality: {ev.quality?.status ?? "unknown"}
-            {ev.quality?.flagged_channels?.length ? ` · flagged channels ${ev.quality.flagged_channels.join(", ")}` : ""}
-          </p>
+          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
+            <dt className="text-slate-500">Top channels</dt>
+            <dd className="break-words text-slate-300">
+              {ev.contributing_channels?.length
+                ? ev.contributing_channels.map((c) => `${c.channel} ${c.relative_attribution == null ? "" : fmt(c.relative_attribution, 2)}`).join(", ")
+                : "n/a (no attribution available for this model)"}
+            </dd>
+            <dt className="text-slate-500">Attribution basis</dt>
+            <dd className="break-words text-slate-300">
+              {basis === "global_feature_importance"
+                ? "Global random-forest importance — describes the model overall, not this detection. Never localization."
+                : basis === "local_window_coefficient_contribution"
+                  ? "Local single-window logistic contribution. Never clinical localization."
+                  : "Not available for this model."}
+            </dd>
+            <dt className="text-slate-500">Signal quality</dt>
+            <dd className="text-slate-300">
+              {ev.quality?.status ?? "unknown"}
+              {ev.quality?.flagged_channels?.length ? ` · flagged channels ${ev.quality.flagged_channels.join(", ")}` : ""}
+              <span className="text-slate-500"> — warnings for inspection, not diagnoses</span>
+            </dd>
+          </dl>
           {ev.annotations.length > 0 && (
-            <ul className="mt-2 space-y-1 text-xs text-slate-300">
-              {ev.annotations.map((a) => (
-                <li key={a.id} className="rounded bg-slate-800 px-2 py-1">
-                  <b>{a.label}</b> by {a.source} · weight {fmt(a.weak_label_weight, 2)} ·{" "}
-                  {a.eligible_for_training ? "eligible for training" : "excluded (uncertain)"} · {a.feedback_at}
-                  {a.notes ? ` · ${a.notes}` : ""}
-                </li>
-              ))}
-            </ul>
+            <div className="mt-3">
+              <p className="mb-1.5 text-xs font-semibold uppercase tracking-widest text-slate-500">Annotation history (latest clinician label is authoritative)</p>
+              <ul className="space-y-1 text-xs text-slate-300">
+                {ev.annotations.map((a) => (
+                  <li key={a.id} className="rounded-lg bg-[var(--surface-2)] px-2.5 py-1.5 ring-1 ring-[var(--border)]">
+                    <b>{a.label}</b> by {a.source} · weight {fmt(a.weak_label_weight, 2)} ·{" "}
+                    {a.eligible_for_training ? "eligible for training" : "excluded (uncertain)"} · {a.feedback_at}
+                    {a.notes ? ` · ${a.notes}` : ""}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </div>
       </div>
 
-      {error && <p className="mt-2 text-sm text-rose-300">{error}</p>}
+      {error && <div className="mt-3"><ErrorBanner>{error}</ErrorBanner></div>}
 
-      <div className="mt-3 flex flex-wrap gap-4">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-sky-300">Patient</span>
+      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-[var(--border)] pt-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold uppercase tracking-widest text-cyan-300">Patient</span>
           {(["yes", "no", "uncertain"] as const).map((label) => (
             <button key={label} disabled={busy !== ""} onClick={() => annotate(label, "patient")}
-              className="rounded bg-sky-800 px-3 py-1.5 text-sm hover:bg-sky-700 disabled:opacity-50">
+              className="rounded-lg bg-cyan-600/80 px-3 py-1.5 text-sm font-medium hover:bg-cyan-500 disabled:opacity-50">
               {busy === `patient:${label}` ? "…" : label === "yes" ? "Yes — that seems right" : label === "no" ? "No" : "Unsure"}
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-emerald-300">Clinician</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold uppercase tracking-widest text-emerald-300">Clinician review</span>
           {(["yes", "no", "uncertain"] as const).map((label) => (
             <button key={label} disabled={busy !== ""} onClick={() => annotate(label, "clinician")}
-              className="rounded bg-emerald-800 px-3 py-1.5 text-sm hover:bg-emerald-700 disabled:opacity-50">
+              className="rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-medium hover:bg-emerald-600 disabled:opacity-50">
               {busy === `clinician:${label}` ? "…" : label}
             </button>
           ))}
         </div>
-        <span className="self-center text-xs text-slate-500">
-          yes/no become weak training labels (patient 0.35, clinician 1.0); uncertain/unanswered are excluded.
-        </span>
       </div>
+      <p className="mt-2 text-xs leading-relaxed text-slate-500">
+        Yes/no become weak training labels (patient/demo/simulated 0.35, clinician 1.0 and authoritative on
+        conflict); uncertain or unanswered events are excluded. A subjective “no” is not proof no seizure occurred.
+      </p>
     </article>
   );
 }
@@ -124,7 +133,8 @@ export default function EventReview({ recordings, models, refreshKey, onChanged 
   refreshKey: number;
   onChanged: () => void;
 }) {
-  const [events, setEvents] = useState<EventInfo[]>([]);
+  const [events, setEvents] = useState<EventInfo[] | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [recordingFilter, setRecordingFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -133,16 +143,20 @@ export default function EventReview({ recordings, models, refreshKey, onChanged 
 
   const load = useCallback(async () => {
     try {
-      setEvents(await api.events(recordingFilter || undefined, statusFilter || undefined));
+      const evs = await api.events(recordingFilter || undefined, statusFilter || undefined);
+      setEvents(evs);
       setError(null);
+      setSelectedId((prev) => (prev && evs.some((e) => e.id === prev) ? prev : evs[0]?.id ?? null));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      setEvents([]);
     }
   }, [recordingFilter, statusFilter]);
 
   useEffect(() => { load(); }, [load, refreshKey]);
 
   const thresholdFor = (modelId: string) => models.find((m) => m.id === modelId)?.threshold ?? 0.55;
+  const selected = events?.find((e) => e.id === selectedId) ?? events?.[0] ?? null;
 
   const applyDemoFeedback = async () => {
     setDemoBusy(true);
@@ -159,46 +173,86 @@ export default function EventReview({ recordings, models, refreshKey, onChanged 
     }
   };
 
-  const unreviewed = events.filter((e) => !e.latest_feedback).length;
-
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-700 bg-slate-900 p-4">
-        <label className="flex flex-col gap-1 text-xs text-slate-400">
-          Recording
-          <select value={recordingFilter} onChange={(e) => setRecordingFilter(e.target.value)} className="rounded bg-slate-800 px-2 py-2 text-sm text-slate-100">
-            <option value="">all recordings</option>
-            {recordings.map((r) => <option key={r.id} value={r.id}>{r.id}</option>)}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-slate-400">
-          Review status
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded bg-slate-800 px-2 py-2 text-sm text-slate-100">
-            <option value="">all</option>
-            <option value="unreviewed">unreviewed</option>
-            <option value="patient_reviewed">patient reviewed</option>
-            <option value="clinician_reviewed">clinician reviewed</option>
-          </select>
-        </label>
-        <span className="text-sm text-slate-300">{events.length} event(s) shown · {unreviewed} unreviewed in this filter</span>
-        <button onClick={applyDemoFeedback} disabled={demoBusy} className="ml-auto rounded bg-violet-700 px-3 py-2 text-sm font-semibold hover:bg-violet-600 disabled:opacity-50">
-          {demoBusy ? "Applying…" : "Guided demo: simulate patient feedback"}
-        </button>
-      </div>
+      <Card>
+        <div className="flex flex-wrap items-end gap-3">
+          <label htmlFor="ev-recording" className="bl-label min-w-0 flex-1 basis-52">
+            Recording
+            <select id="ev-recording" value={recordingFilter} onChange={(e) => setRecordingFilter(e.target.value)} className="bl-input">
+              <option value="">all recordings</option>
+              {recordings.map((r) => <option key={r.id} value={r.id}>{r.id}</option>)}
+            </select>
+          </label>
+          <label htmlFor="ev-status" className="bl-label min-w-0 flex-1 basis-52">
+            Review status
+            <select id="ev-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="bl-input">
+              <option value="">all</option>
+              <option value="unreviewed">unreviewed</option>
+              <option value="patient_reviewed">patient reviewed</option>
+              <option value="clinician_reviewed">clinician reviewed</option>
+            </select>
+          </label>
+          <span className="pb-2 text-sm text-slate-400">
+            {events === null ? "loading…" : `${events.length} event(s)`}
+            {events ? ` · ${events.filter((e) => !e.latest_feedback).length} unreviewed in this filter` : ""}
+          </span>
+          <button onClick={applyDemoFeedback} disabled={demoBusy} className="ml-auto rounded-lg bg-violet-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">
+            {demoBusy ? "Applying…" : "Guided demo: simulate patient feedback"}
+          </button>
+        </div>
+      </Card>
 
-      <p className="text-sm text-slate-400">
-        Patient/clinician answers are <b>weak labels</b>: yes = positive, no = negative, uncertain or no
-        response = unlabeled (excluded from training). The latest label per event wins.
-      </p>
-      {demoMsg && <div className="rounded border border-violet-700 bg-violet-950/40 p-3 text-sm text-violet-200">{demoMsg}</div>}
-      {error && <div className="rounded border border-rose-700 bg-rose-950/50 p-3 text-sm text-rose-200">{error}</div>}
+      {demoMsg && <div className="rounded-xl border border-violet-400/30 bg-violet-500/10 px-4 py-3 text-sm text-violet-100">{demoMsg}</div>}
+      {error && <ErrorBanner>{error}</ErrorBanner>}
 
-      {events.length === 0 ? (
-        <p className="rounded-xl border border-slate-700 bg-slate-900 p-4 text-sm text-slate-400">
-          No candidate events match. Run a replay in Monitoring (or seed the demo) first.
-        </p>
+      {events === null ? (
+        <LoadingBlock label="Loading candidate events…" />
+      ) : events.length === 0 ? (
+        <EmptyState title="No candidate events match">
+          Run a replay in Monitoring (or seed the demo), then adjust the filters above. Candidate events from synthetic and real recordings are listed here with their provenance.
+        </EmptyState>
       ) : (
-        events.map((ev) => <EventCard key={ev.id} ev={ev} threshold={thresholdFor(ev.model_version_id)} onChanged={() => { onChanged(); load(); }} />)
+        <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
+          <Card className="min-w-0 p-2">
+            <p className="px-2 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-widest text-slate-500">Select an event to inspect</p>
+            <ul className="flex gap-2 overflow-x-auto pb-1 lg:max-h-[640px] lg:flex-col lg:overflow-y-auto lg:overflow-x-hidden" role="listbox" aria-label="Candidate events">
+              {events.map((ev) => {
+                const active = selected?.id === ev.id;
+                return (
+                  <li key={ev.id} className="shrink-0 lg:shrink">
+                    <button
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => setSelectedId(ev.id)}
+                      className={`w-64 rounded-xl px-3 py-2.5 text-left ring-1 transition-colors lg:w-full ${
+                        active ? "bg-cyan-500/12 ring-cyan-400/40" : "bg-[var(--surface-2)] ring-[var(--border)] hover:ring-[var(--border-strong)]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <span className={`h-2 w-2 rounded-full ${ev.latest_feedback === "yes" ? "bg-emerald-400" : ev.latest_feedback === "no" ? "bg-rose-400" : ev.latest_feedback === "uncertain" ? "bg-amber-400" : "bg-slate-500"}`} aria-hidden />
+                        <span className="font-mono text-xs font-semibold">{fmtTime(ev.start_time)}–{fmtTime(ev.end_time)}</span>
+                        {ev.is_synthetic ? <Badge kind="synthetic">SYN</Badge> : <Badge kind="real">REAL</Badge>}
+                      </span>
+                      <span className="mt-1 block truncate font-mono text-[11px] text-slate-400">{ev.recording_id}</span>
+                      <span className="mt-0.5 block text-[11px] text-slate-500">
+                        peak {fmt(ev.peak_model_score, 2)} · {ev.latest_feedback ?? "unreviewed"} · {ev.model_version_id}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+
+          <Card className="min-w-0">
+            {selected ? (
+              <EventDetail ev={selected} threshold={thresholdFor(selected.model_version_id)} onChanged={() => { onChanged(); load(); }} />
+            ) : (
+              <EmptyState title="Select an event">Choose a candidate event from the list to inspect its waveform and record feedback.</EmptyState>
+            )}
+          </Card>
+        </div>
       )}
     </section>
   );

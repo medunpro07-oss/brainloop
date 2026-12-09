@@ -1,4 +1,4 @@
-"""FastAPI application: REST + WebSocket replay for BrainLoop v0.1.
+"""FastAPI application: REST + WebSocket replay for BrainLoop v1.0.
 
 Research prototype only — every payload carries the offline/research framing
 from MISSION.md. This app performs no live patient monitoring.
@@ -95,7 +95,7 @@ def create_app(settings: Settings | None = None, repository: Repository | None =
         yield
 
     app = FastAPI(
-        title="BrainLoop v0.1 (research prototype — not for clinical use)",
+        title="BrainLoop v1.0 (research prototype — not for clinical use)",
         version=__version__,
         lifespan=lifespan,
     )

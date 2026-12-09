@@ -34,9 +34,10 @@
 | chb02_19.edf | chb02 | 3600 s | 3369–3378 (9 s) | test; personalization secondary |
 | chb10_01.edf | chb10 | 7220 s | — | test |
 
-Totals: 9 reference seizures in train+validation+test selection (5 train,
-2 validation, 3 test counting chb02_16/16+/19 as separate files); 4
-seizure-free recordings. Physical-subject handling: **chb21 was excluded**
+Totals: 10 reference seizures in 10 seizure-containing files (5 train,
+2 validation, 3 test counting chb02_16/16+/19 as separate files — one seizure
+each); 5 seizure-free recordings (chb01_01, chb02_01, chb04_01, chb06_01,
+chb10_01). Physical-subject handling: **chb21 was excluded**
 because CHB-MIT documentation commonly identifies it as the same person as
 chb01 (splitting them across partitions would leak identity); its summaries
 list no seizures in the files inspected. All other case IDs are treated as
